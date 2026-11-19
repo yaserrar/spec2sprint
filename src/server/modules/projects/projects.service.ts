@@ -27,6 +27,7 @@ async function present(projectId: string): Promise<ProjectDto> {
       team: { select: { id: true } },
       settings: { select: { projectId: true } },
       plans: { where: { isCurrent: true }, take: 1, select: { result: true } },
+      jira: { select: { lastPush: true } },
     },
   });
   if (!row) throw notFound('Project');
@@ -58,6 +59,7 @@ async function present(projectId: string): Promise<ProjectDto> {
     team: teamSet ? 'done' : hasItems ? 'ready' : 'todo',
     plan: (plan.sprints ? 'done' : hasItems && teamSet ? 'ready' : 'todo') as StepState,
     coverage: !hasItems ? 'todo' : uncovered ? 'attention' : 'done',
+    jira: jiraStep(row.jira?.lastPush ?? null, hasItems),
     changes: newer ? 'ready' : active?.appliedAt ? 'done' : 'todo',
   };
 
@@ -82,6 +84,13 @@ async function present(projectId: string): Promise<ProjectDto> {
     },
     steps,
   };
+}
+
+/** Done after a push with no failure; attention when something failed; ready once there's a backlog. */
+function jiraStep(lastPush: string | null, hasItems: boolean): StepState {
+  const report = parseJson(lastPush, z.object({ dryRun: z.boolean(), results: z.array(z.object({ status: z.string() })) }).nullable(), null);
+  if (report && !report.dryRun) return report.results.some((r) => r.status === 'FAILED') ? 'attention' : 'done';
+  return hasItems ? 'ready' : 'todo';
 }
 
 const fields = (input: ProjectInput) => ({

@@ -23,7 +23,7 @@ export type ProjectDto = {
   latestSpec: SpecVersionDto | null;
   stats: { requirements: number; items: number; points: number; sprints: number | null; endDate: string | null };
   /** Where the project stands in the flow, for the step navigation. */
-  steps: Record<'spec' | 'requirements' | 'backlog' | 'team' | 'plan' | 'coverage' | 'changes', StepState>;
+  steps: Record<'spec' | 'requirements' | 'backlog' | 'team' | 'plan' | 'coverage' | 'jira' | 'changes', StepState>;
 };
 
 export type SpecStatus = 'UPLOADED' | 'EXTRACTING' | 'REVIEW' | 'REVIEWED' | 'FAILED';
@@ -234,4 +234,56 @@ export type SettingsDto = {
   maskedKey: string | null;
   model: string;
   defaultModel: string;
+};
+
+// ─── Jira (spec §3.7) ───────────────────────────────────────────────────────
+
+export type JiraLocalType = 'EPIC' | 'ITEM' | 'SPRINT';
+export type JiraActionKind = 'CREATE' | 'UPDATE' | 'UNCHANGED' | 'SKIP';
+
+/** One line of a push or dry run. */
+export type JiraResult = {
+  localType: JiraLocalType;
+  localId: string;
+  title: string;
+  action: JiraActionKind | 'MOVE';
+  status: 'OK' | 'FAILED' | 'SKIPPED' | 'PLANNED';
+  jiraKey: string | null;
+  error: string | null;
+};
+
+export type JiraCheck = { label: string; ok: boolean; detail: string };
+
+export type JiraPushReport = {
+  at: ISODate;
+  dryRun: boolean;
+  checks: JiraCheck[];
+  results: JiraResult[];
+};
+
+export type JiraConnectionDto = {
+  siteUrl: string;
+  email: string;
+  accountName: string | null;
+  /** False when the saved token can't be read back (the encryption key changed): enter it again. */
+  tokenReadable: boolean;
+  project: { key: string; name: string } | null;
+  board: { id: number; name: string } | null;
+  issueTypes: { epic: string | null; story: string | null; task: string | null };
+  storyPointsFieldId: string | null;
+  mapped: { epics: number; items: number; sprints: number };
+  lastPush: JiraPushReport | null;
+};
+
+export type JiraDto = { connection: JiraConnectionDto | null };
+
+export type JiraPreviewDto = {
+  counts: Record<'epics' | 'items' | 'sprints', Record<JiraActionKind, number>>;
+  /** Items to move into their sprint. */
+  moves: number;
+  /** In-scope requirements no active item covers: they block the push unless confirmed. */
+  uncovered: { code: string; title: string }[];
+  /** Why the plan's sprints can't be pushed (no team, invalid plan…), else null. */
+  planIssue: string | null;
+  actions: { localType: JiraLocalType; localId: string; title: string; kind: JiraActionKind; jiraKey: string | null; reason: string | null }[];
 };
