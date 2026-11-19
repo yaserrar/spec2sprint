@@ -1,0 +1,216 @@
+// Spec2Sprint — Prisma schema (SQLite, local file in ./data)
+// Conventions: enums are stored as String and JSON as String; both are
+// validated and parsed with Zod in the service layer.
+// Sections:  1. Settings  2. Projects & specs  3. Backlog  4. Team & plan  5. AI jobs
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ─── 1. Settings (singleton row, id = 1) ────────────────────────────────────
+
+model Settings {
+  id              Int      @id @default(1)
+  anthropicApiKey String? // used when ANTHROPIC_API_KEY isn't set in .env
+  model           String? // null = the app's default model
+  updatedAt       DateTime @updatedAt
+
+  @@map("settings")
+}
+
+// ─── 2. Projects & specs ────────────────────────────────────────────────────
+
+model Project {
+  id          String        @id @default(cuid())
+  name        String
+  clientName  String?
+  context     String        @default("") // what the product is, who uses it: given to the AI with every step
+  rolesJson   String        @default("[\"backend\",\"frontend\",\"qa\"]") // roles items are assigned to
+  dayRate     Float? // for the change summary (cost of a spec change)
+  currency    String        @default("EUR")
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  specs       SpecVersion[]
+  epics       Epic[]
+  team        TeamRole[]
+  settings    PlanSettings?
+  plans       PlanRun[]
+  jobs        Job[]
+
+  @@map("projects")
+}
+
+model SpecVersion {
+  id           String        @id @default(cuid())
+  projectId    String
+  project      Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  version      Int
+  fileName     String
+  filePath     String
+  pageCount    Int
+  status       String        @default("UPLOADED") // UPLOADED | EXTRACTING | REVIEW | REVIEWED | FAILED
+  error        String?
+  isActive     Boolean       @default(false) // the version the backlog is linked to
+  reviewedAt   DateTime?
+  diffJson     String? // v2+: the change impact against the active version
+  appliedAt    DateTime? // v2+: changes applied to the backlog
+  uploadedAt   DateTime      @default(now())
+  requirements Requirement[]
+
+  @@unique([projectId, version])
+  @@map("spec_versions")
+}
+
+model Requirement {
+  id               String            @id @default(cuid())
+  specVersionId    String
+  specVersion      SpecVersion       @relation(fields: [specVersionId], references: [id], onDelete: Cascade)
+  code             String // F-10, RG-10.3, SCR-15, REQ-001
+  type             String // FEATURE | BUSINESS_RULE | SCREEN | NON_FUNCTIONAL | CONSTRAINT | OUT_OF_SCOPE
+  title            String
+  text             String
+  module           String            @default("General")
+  sourcePages      String            @default("[]") // JSON array of page numbers
+  parentCode       String?
+  status           String            @default("NEW") // NEW | REVIEWED | OUT_OF_SCOPE
+  outOfScopeReason String?
+  position         Int               @default(0)
+  links            ItemRequirement[]
+
+  @@unique([specVersionId, code])
+  @@map("requirements")
+}
+
+// ─── 3. Backlog ─────────────────────────────────────────────────────────────
+
+model Epic {
+  id          String  @id @default(cuid())
+  projectId   String
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title       String
+  description String  @default("")
+  module      String? // the spec module it was generated from
+  position    Int
+  items       Item[]
+
+  @@map("epics")
+}
+
+model Item {
+  id                 String            @id @default(cuid())
+  epicId             String
+  epic               Epic              @relation(fields: [epicId], references: [id], onDelete: Cascade)
+  type               String // STORY | TASK
+  title              String
+  description        String            @default("")
+  acceptanceCriteria String            @default("[]") // JSON array of strings
+  points             Int
+  pointsRationale    String?
+  role               String
+  priority           String            @default("SHOULD") // MUST | SHOULD | COULD
+  isTemplate         Boolean           @default(false)
+  status             String            @default("ACTIVE") // ACTIVE | DESCOPED
+  position           Int
+  pinnedSprint       Int? // moved by hand to this sprint (0-based); the planner keeps it there
+  unresolvedDeps     String            @default("[]") // dependency titles the AI gave that matched no item
+  needsReview        Boolean           @default(false) // spec v2 changed a requirement it covers
+  reviewNote         String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  requirements       ItemRequirement[]
+  dependsOn          Dependency[]      @relation("from")
+  requiredBy         Dependency[]      @relation("to")
+
+  @@index([epicId, position])
+  @@map("items")
+}
+
+model ItemRequirement {
+  itemId        String
+  requirementId String
+  item          Item        @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  requirement   Requirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, requirementId])
+  @@map("item_requirements")
+}
+
+model Dependency {
+  fromId String // the item that waits
+  toId   String // the item it depends on
+  from   Item   @relation("from", fields: [fromId], references: [id], onDelete: Cascade)
+  to     Item   @relation("to", fields: [toId], references: [id], onDelete: Cascade)
+
+  @@id([fromId, toId])
+  @@map("dependencies")
+}
+
+// ─── 4. Team & plan ─────────────────────────────────────────────────────────
+
+/** One role of the team: how many people, and how many points each delivers per sprint. */
+model TeamRole {
+  id        String  @id @default(cuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  role      String
+  people    Int
+  velocity  Int // points per person per sprint
+  alsoDoes  String  @default("[]") // JSON array of roles whose items it picks up when they're full
+  position  Int     @default(0)
+
+  @@unique([projectId, role])
+  @@map("team_roles")
+}
+
+model PlanSettings {
+  projectId      String    @id
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sprintWeeks    Int       @default(1)
+  startDate      String // ISO date (yyyy-mm-dd): a calendar day, no time zone
+  focusFactor    Float     @default(0.8)
+  deadline       String? // ISO date
+  nonWorkingDays String    @default("[]") // JSON array of ISO dates
+  sprintNames    String    @default("{}") // JSON { "0": { name, goal } }: names and goals by sprint index
+  updatedAt      DateTime  @updatedAt
+
+  @@map("plan_settings")
+}
+
+model PlanRun {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  inputHash String // same input → same plan
+  result    String // JSON: sprints, loads, endDate, warnings
+  isCurrent Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([projectId, isCurrent])
+  @@map("plan_runs")
+}
+
+// ─── 5. AI jobs ─────────────────────────────────────────────────────────────
+
+/** A long AI step (extraction, backlog generation…), run in the background with progress. */
+model Job {
+  id         String    @id @default(cuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  kind       String // EXTRACT | BACKLOG | NAME_SPRINTS | CHANGE_IMPACT
+  targetId   String? // the spec version, for EXTRACT and CHANGE_IMPACT
+  status     String    @default("QUEUED") // QUEUED | RUNNING | SUCCEEDED | FAILED
+  step       String? // what it's doing now, for the UI
+  done       Int       @default(0)
+  total      Int       @default(0)
+  error      String?
+  createdAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@index([projectId, createdAt])
+  @@map("jobs")
+}
