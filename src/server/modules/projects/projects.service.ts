@@ -1,0 +1,124 @@
+import 'server-only';
+import path from 'node:path';
+import { rm } from 'node:fs/promises';
+import { z } from 'zod';
+import { prisma } from '~/server/config/prisma';
+import { env } from '~/server/config/env';
+import { notFound } from '~/server/http/errors';
+import { parseJson, presentSpec, stringList } from '~/server/presenters';
+import type { Plan } from '~/lib/planner/planner';
+import type { ProjectInput } from '~/schemas/project';
+import type { ProjectDto, StepState } from '~/types';
+
+/** Where uploaded spec PDFs live: data/specs/<project>/<spec>.pdf. */
+export function specsRoot() {
+  return env.SPECS_DIR ?? path.join(process.cwd(), 'data', 'specs');
+}
+
+export const projectRoles = (rolesJson: string) => parseJson(rolesJson, stringList, ['backend', 'frontend', 'qa']);
+
+const planEnd = z.object({ sprints: z.array(z.unknown()), endDate: z.string() }).partial();
+
+async function present(projectId: string): Promise<ProjectDto> {
+  const row = await prisma.project.findUnique({
+    where: { id: projectId },
+    include: {
+      specs: { orderBy: { version: 'desc' }, include: { _count: { select: { requirements: true } } } },
+      team: { select: { id: true } },
+      settings: { select: { projectId: true } },
+      plans: { where: { isCurrent: true }, take: 1, select: { result: true } },
+    },
+  });
+  if (!row) throw notFound('Project');
+
+  const active = row.specs.find((s) => s.isActive) ?? null;
+  const latest = row.specs[0] ?? null;
+  const [items, uncovered] = await Promise.all([
+    prisma.item.aggregate({ where: { epic: { projectId }, status: 'ACTIVE' }, _count: true, _sum: { points: true } }),
+    active
+      ? prisma.requirement.count({
+          where: {
+            specVersionId: active.id,
+            status: { not: 'OUT_OF_SCOPE' },
+            type: { not: 'OUT_OF_SCOPE' },
+            links: { none: { item: { status: 'ACTIVE' } } },
+          },
+        })
+      : Promise.resolve(0),
+  ]);
+  const plan = parseJson(row.plans[0]?.result, planEnd, {}) as Partial<Plan>;
+
+  const hasItems = items._count > 0;
+  const teamSet = row.team.length > 0 && Boolean(row.settings);
+  const newer = latest && active && latest.version > active.version ? latest : null;
+  const steps: ProjectDto['steps'] = {
+    spec: latest ? (latest.status === 'FAILED' ? 'attention' : 'done') : 'ready',
+    requirements: active ? 'done' : latest && (latest.status === 'REVIEW' || latest.status === 'EXTRACTING') ? 'ready' : 'todo',
+    backlog: hasItems ? 'done' : active ? 'ready' : 'todo',
+    team: teamSet ? 'done' : hasItems ? 'ready' : 'todo',
+    plan: (plan.sprints ? 'done' : hasItems && teamSet ? 'ready' : 'todo') as StepState,
+    coverage: !hasItems ? 'todo' : uncovered ? 'attention' : 'done',
+    changes: newer ? 'ready' : active?.appliedAt ? 'done' : 'todo',
+  };
+
+  return {
+    id: row.id,
+    name: row.name,
+    clientName: row.clientName,
+    context: row.context,
+    roles: projectRoles(row.rolesJson),
+    dayRate: row.dayRate,
+    currency: row.currency,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    activeSpec: active ? presentSpec(active) : null,
+    latestSpec: latest ? presentSpec(latest) : null,
+    stats: {
+      requirements: active?._count.requirements ?? 0,
+      items: items._count,
+      points: items._sum.points ?? 0,
+      sprints: plan.sprints?.length ?? null,
+      endDate: plan.endDate ?? null,
+    },
+    steps,
+  };
+}
+
+const fields = (input: ProjectInput) => ({
+  name: input.name,
+  clientName: input.clientName || null,
+  context: input.context,
+  rolesJson: JSON.stringify(input.roles.map((r) => r.trim().toLowerCase())),
+  dayRate: input.dayRate,
+  currency: input.currency.toUpperCase(),
+});
+
+export const projectsService = {
+  get: present,
+
+  async list() {
+    const rows = await prisma.project.findMany({ orderBy: { updatedAt: 'desc' }, select: { id: true } });
+    return Promise.all(rows.map((r) => present(r.id)));
+  },
+
+  async create(input: ProjectInput) {
+    const row = await prisma.project.create({ data: fields(input) });
+    return present(row.id);
+  },
+
+  async update(projectId: string, input: ProjectInput) {
+    await prisma.project.update({ where: { id: projectId }, data: fields(input) });
+    return present(projectId);
+  },
+
+  /** Deletes the project, its data and its uploaded PDFs. */
+  async remove(projectId: string) {
+    await prisma.project.delete({ where: { id: projectId } });
+    await rm(path.join(specsRoot(), projectId), { recursive: true, force: true }).catch(() => undefined);
+  },
+
+  /** Marks the project as changed (the list is sorted by last change). */
+  touch(projectId: string) {
+    return prisma.project.update({ where: { id: projectId }, data: { updatedAt: new Date() } }).catch(() => undefined);
+  },
+};
