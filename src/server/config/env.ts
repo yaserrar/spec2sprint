@@ -25,6 +25,8 @@ const schema = z.object({
   /** Where uploaded spec PDFs are kept (default ./data/specs). */
   SPECS_DIR: optional,
   LOG_LEVEL: optional,
+  /** Optional: 64 hex characters to encrypt stored secrets (the Jira token). Default: a key created in data/.secret-key. */
+  SECRET_KEY: optional.refine((v) => v === undefined || /^[0-9a-f]{64}$/i.test(v), 'SECRET_KEY must be 64 hex characters'),
 });
 
 export type Env = z.infer<typeof schema>;

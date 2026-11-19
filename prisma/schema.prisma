@@ -26,21 +26,22 @@ model Settings {
 // ─── 2. Projects & specs ────────────────────────────────────────────────────
 
 model Project {
-  id          String        @id @default(cuid())
-  name        String
-  clientName  String?
-  context     String        @default("") // what the product is, who uses it: given to the AI with every step
-  rolesJson   String        @default("[\"backend\",\"frontend\",\"qa\"]") // roles items are assigned to
-  dayRate     Float? // for the change summary (cost of a spec change)
-  currency    String        @default("EUR")
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  specs       SpecVersion[]
-  epics       Epic[]
-  team        TeamRole[]
-  settings    PlanSettings?
-  plans       PlanRun[]
-  jobs        Job[]
+  id         String          @id @default(cuid())
+  name       String
+  clientName String?
+  context    String          @default("") // what the product is, who uses it: given to the AI with every step
+  rolesJson  String          @default("[\"backend\",\"frontend\",\"qa\"]") // roles items are assigned to
+  dayRate    Float? // for the change summary (cost of a spec change)
+  currency   String          @default("EUR")
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  specs      SpecVersion[]
+  epics      Epic[]
+  team       TeamRole[]
+  settings   PlanSettings?
+  plans      PlanRun[]
+  jobs       Job[]
+  jira       JiraConnection?
 
   @@map("projects")
 }
@@ -152,7 +153,9 @@ model Dependency {
 
 // ─── 4. Team & plan ─────────────────────────────────────────────────────────
 
-/** One role of the team: how many people, and how many points each delivers per sprint. */
+/**
+ * One role of the team: how many people, and how many points each delivers per sprint.
+ */
 model TeamRole {
   id        String  @id @default(cuid())
   projectId String
@@ -168,15 +171,15 @@ model TeamRole {
 }
 
 model PlanSettings {
-  projectId      String    @id
-  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  sprintWeeks    Int       @default(1)
+  projectId      String   @id
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sprintWeeks    Int      @default(1)
   startDate      String // ISO date (yyyy-mm-dd): a calendar day, no time zone
-  focusFactor    Float     @default(0.8)
+  focusFactor    Float    @default(0.8)
   deadline       String? // ISO date
-  nonWorkingDays String    @default("[]") // JSON array of ISO dates
-  sprintNames    String    @default("{}") // JSON { "0": { name, goal } }: names and goals by sprint index
-  updatedAt      DateTime  @updatedAt
+  nonWorkingDays String   @default("[]") // JSON array of ISO dates
+  sprintNames    String   @default("{}") // JSON { "0": { name, goal } }: names and goals by sprint index
+  updatedAt      DateTime @updatedAt
 
   @@map("plan_settings")
 }
@@ -196,12 +199,14 @@ model PlanRun {
 
 // ─── 5. AI jobs ─────────────────────────────────────────────────────────────
 
-/** A long AI step (extraction, backlog generation…), run in the background with progress. */
+/**
+ * A long AI step (extraction, backlog generation…), run in the background with progress.
+ */
 model Job {
   id         String    @id @default(cuid())
   projectId  String
   project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  kind       String // EXTRACT | BACKLOG | NAME_SPRINTS | CHANGE_IMPACT
+  kind       String // EXTRACT | BACKLOG | NAME_SPRINTS | CHANGE_IMPACT | JIRA_PUSH
   targetId   String? // the spec version, for EXTRACT and CHANGE_IMPACT
   status     String    @default("QUEUED") // QUEUED | RUNNING | SUCCEEDED | FAILED
   step       String? // what it's doing now, for the UI
@@ -213,4 +218,50 @@ model Job {
 
   @@index([projectId, createdAt])
   @@map("jobs")
+}
+
+// ─── 6. Jira (spec §3.7, §7) ────────────────────────────────────────────────
+
+/**
+ * The Jira site, project and board a project pushes to. The API token is
+ * stored encrypted (AES-256-GCM, see src/server/config/secrets.ts).
+ */
+model JiraConnection {
+  projectId          String        @id
+  project            Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  siteUrl            String // https://<site>.atlassian.net
+  email              String
+  apiToken           String // encrypted
+  accountName        String? // who the token belongs to (from /myself)
+  jiraProjectKey     String?
+  jiraProjectName    String?
+  boardId            Int?
+  boardName          String?
+  epicTypeId         String? // issue type ids, discovered from the create metadata
+  storyTypeId        String?
+  taskTypeId         String?
+  storyPointsFieldId String? // e.g. customfield_10016, differs between sites
+  lastPush           String? // JSON: the last push or dry run, with one result per epic, item and sprint
+  updatedAt          DateTime      @updatedAt
+  mappings           JiraMapping[]
+
+  @@map("jira_connections")
+}
+
+/**
+ * Local id ↔ Jira key, so pushing again updates instead of duplicating.
+ */
+model JiraMapping {
+  id             String         @id @default(cuid())
+  projectId      String
+  connection     JiraConnection @relation(fields: [projectId], references: [projectId], onDelete: Cascade)
+  localType      String // EPIC | ITEM | SPRINT
+  localId        String // epic or item id; the sprint index for sprints
+  jiraKey        String // SCRUM-31, or the sprint id
+  lastPushedHash String // hash of what was sent: a different hash means "update"
+  jiraSprintId   String? // items: the sprint they were last moved to
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([projectId, localType, localId])
+  @@map("jira_mappings")
 }

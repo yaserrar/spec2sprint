@@ -15,6 +15,8 @@ export type ErrorCode =
   | 'AI_ERROR'
   | 'AI_NOT_CONFIGURED'
   | 'JOB_RUNNING'
+  | 'JIRA_ERROR'
+  | 'JIRA_NOT_CONFIGURED'
   | 'PLAN_INVALID'
   | 'INTERNAL';
 
