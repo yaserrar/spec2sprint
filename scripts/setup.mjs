@@ -15,8 +15,8 @@ execSync('npx prisma migrate deploy', { stdio: 'inherit' });
 
 console.log(`
 Done. Next:
-  1. Add your Anthropic API key to .env (ANTHROPIC_API_KEY) or in Settings once the app runs.
-     No key? Set AI_PROVIDER="fake" to try the app offline.
+  1. Claude runs through your Claude Code login (run \`claude\`, then /login, once): no API key needed.
+     To use an API key instead, set AI_PROVIDER="anthropic". To try the app offline, AI_PROVIDER="fake".
   2. Start the app:   npm run dev
   3. Open http://127.0.0.1:3360 and create a project.
 `);

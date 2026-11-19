@@ -35,9 +35,10 @@ account it uses. Other options in `.env`: `AI_PROVIDER="anthropic"` with `ANTHRO
 | 4. Team | Roles, people, velocity per person (pace presets: Classic 8, AI-assisted 16, AI-first 24 points per person per week), which other roles each role also does (a full-stack developer takes backend or mobile overflow), sprint length (1 week by default), start date, focus factor, deadline, days off | You |
 | 5. Plan | Sprints filled by dependencies, priority and capacity per role; load bars, warnings, end date. Drag an item to another sprint (the plan warns, but allows it). Deadline what-if: add people, cut scope, or move the date. Claude names the sprints | Code |
 | 6. Coverage | Requirement × item matrix; uncovered requirements flagged; out-of-scope with a reason; CSV export for the client | Code |
-| 7. Changes | Spec v2: added, removed, changed (word diff) requirements, the items they touch, new drafts and estimates, the delta in points, weeks, person-days and cost, a summary for the client, then apply | AI + code |
+| 7. Jira | Connect a Jira Cloud site (email + API token, stored encrypted), choose the project and Scrum board, preview, dry run, push: epics, stories and tasks (description and acceptance criteria, points, labels `spec2sprint`, role, `priority-must`, `req-F-10`), the plan's sprints, items moved into them. Pushing again updates what changed and creates nothing twice; descoped items get a `descoped` label, nothing is deleted. One result line per issue, failures retried one by one | Code |
+| 8. Changes | Spec v2: added, removed, changed (word diff) requirements, the items they touch, new drafts and estimates, the delta in points, weeks, person-days and cost, a summary for the client, then apply | AI + code |
 
-Jira export is planned next.
+Uncovered requirements block the Jira push unless you confirm they were left out on purpose.
 
 ## Stack
 
@@ -48,8 +49,9 @@ tool, its only tool) or the Anthropic API (`claude-opus-5-5`, PDF input, prompt 
 
 ## Your data
 
-Everything stays on this machine: `data/app.db` (projects, requirements, backlog, plans, and the API key if you
-save it in Settings) and `data/specs/` (the uploaded PDFs). The spec goes to Claude (through Claude Code or the API)
+Everything stays on this machine: `data/app.db` (projects, requirements, backlog, plans, the API key if you
+save it in Settings, and the Jira token, encrypted with `SECRET_KEY` or a key created in `data/.secret-key`) and
+`data/specs/` (the uploaded PDFs). Jira receives the backlog and plan when you push, never the spec itself. The spec goes to Claude (through Claude Code or the API)
 to be read, and is never logged. With Claude Code, the PDF is copied to a private temporary folder for the read and
 removed afterwards. The app listens on `127.0.0.1` only and refuses cross-origin requests.
 
@@ -59,7 +61,7 @@ removed afterwards. The app listens on `127.0.0.1` only and refuses cross-origin
 npm run dev          # AI_PROVIDER="fake" in .env to work offline
 npm run typecheck
 npm run lint
-npm test             # planner, what-if, coverage, spec diff, extraction merge
+npm test             # planner, what-if, coverage, spec diff, extraction merge, Jira push plan
 npm run sample       # rebuild the sample specs in samples/
 ```
 
@@ -70,8 +72,10 @@ src/lib/planner/                 deterministic sprint planner + deadline what-if
 src/lib/coverage.ts              coverage matrix and CSV
 src/lib/spec-diff.ts             v1 ↔ v2 matching, classification and word diff
 src/lib/merge-extracted.ts       merges requirements read page range by page range
+src/lib/jira/                    Jira payloads (ADF descriptions, labels), change hashes, push plan (pure, tested)
 src/server/modules/ai/           Claude Code provider (default), API provider, offline provider, prompts
+src/server/modules/jira/         Jira client (retries 429), API calls, connect / discover / preview / dry run / push
 src/server/modules/<feature>/    specs, backlog, plan, coverage, changes, jobs, projects, settings
 src/app/api/**/route.ts          thin handlers through route() (Zod, loopback guard, errors)
-src/components/<feature>/        spec, requirements, backlog, team, plan, coverage, changes
+src/components/<feature>/        spec, requirements, backlog, team, plan, coverage, jira, changes
 ```
