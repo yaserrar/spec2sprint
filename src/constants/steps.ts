@@ -1,4 +1,4 @@
-import { Calendar2, ClipboardText, DocumentUpload, Layer, People, Repeat, TickSquare } from 'iconsax-react';
+import { Calendar2, ClipboardText, DocumentUpload, Layer, People, Repeat, Send2, TickSquare } from 'iconsax-react';
 import type { ProjectDto } from '~/types';
 
 export type StepKey = keyof ProjectDto['steps'];
@@ -11,6 +11,7 @@ export const STEPS: { key: StepKey; label: string; path: string; icon: typeof La
   { key: 'team', label: 'Team', path: 'team', icon: People, hint: 'Roles, people and calendar' },
   { key: 'plan', label: 'Plan', path: 'plan', icon: Calendar2, hint: 'Sprints and the end date' },
   { key: 'coverage', label: 'Coverage', path: 'coverage', icon: TickSquare, hint: 'Every requirement planned' },
+  { key: 'jira', label: 'Jira', path: 'jira', icon: Send2, hint: 'Push the backlog and sprints' },
   { key: 'changes', label: 'Changes', path: 'changes', icon: Repeat, hint: 'Spec v2 and its impact' },
 ];
 

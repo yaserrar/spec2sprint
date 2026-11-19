@@ -1,4 +1,5 @@
 import type { ItemInput, ItemPatch } from '~/schemas/backlog';
+import type { JiraCredentialsInput, JiraPushInput, JiraTargetInput } from '~/schemas/jira';
 import type { TeamInput } from '~/schemas/plan';
 import type { ProjectInput, SettingsInput } from '~/schemas/project';
 import type { RequirementInput, RequirementPatch, SplitRequirementInput } from '~/schemas/spec';
@@ -6,6 +7,8 @@ import type {
   BacklogDto,
   ChangeImpactDto,
   CoverageDto,
+  JiraDto,
+  JiraPreviewDto,
   JobDto,
   PlanDto,
   ProjectDto,
@@ -17,7 +20,7 @@ import type {
 } from '~/types';
 import { api } from './client';
 
-export type JobKind = 'EXTRACT' | 'BACKLOG' | 'NAME_SPRINTS' | 'CHANGE_IMPACT';
+export type JobKind = 'EXTRACT' | 'BACKLOG' | 'NAME_SPRINTS' | 'CHANGE_IMPACT' | 'JIRA_PUSH';
 
 /** Every call to the app's API. Components use the hooks in ~/hooks, never this directly. */
 export const apiClient = {
@@ -79,6 +82,16 @@ export const apiClient = {
     renameSprint: (projectId: string, index: number, body: SprintName) => api.put<PlanDto>(`/projects/${projectId}/plan/sprints/${index}`, body),
     pin: (itemId: string, sprint: number | null) => api.post<PlanDto>(`/items/${itemId}/pin`, { sprint }),
     unpinAll: (projectId: string) => api.post<PlanDto>(`/projects/${projectId}/plan/unpin`),
+  },
+  jira: {
+    get: (projectId: string) => api.get<JiraDto>(`/projects/${projectId}/jira`),
+    connect: (projectId: string, body: JiraCredentialsInput) => api.put<JiraDto>(`/projects/${projectId}/jira`, body),
+    disconnect: (projectId: string) => api.delete<JiraDto>(`/projects/${projectId}/jira`),
+    projects: (projectId: string) => api.get<{ projects: { key: string; name: string; style: string | null }[] }>(`/projects/${projectId}/jira/projects`),
+    boards: (projectId: string, projectKey: string) => api.get<{ boards: { id: number; name: string; type: string; sprints: boolean }[] }>(`/projects/${projectId}/jira/boards`, { projectKey }),
+    setTarget: (projectId: string, body: JiraTargetInput) => api.put<JiraDto>(`/projects/${projectId}/jira/target`, body),
+    preview: (projectId: string) => api.get<JiraPreviewDto>(`/projects/${projectId}/jira/preview`),
+    push: (projectId: string, body: JiraPushInput) => api.post<JobDto>(`/projects/${projectId}/jira/push`, body),
   },
   coverage: {
     get: (projectId: string) => api.get<CoverageDto>(`/projects/${projectId}/coverage`),

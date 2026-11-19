@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { qk } from '~/lib/query-keys';
 import { apiClient, type JobKind } from '~/services/api';
 import type { ItemInput, ItemPatch } from '~/schemas/backlog';
+import type { JiraCredentialsInput, JiraPushInput, JiraTargetInput } from '~/schemas/jira';
 import type { TeamInput } from '~/schemas/plan';
 import type { ProjectInput, SettingsInput } from '~/schemas/project';
 import type { RequirementInput, RequirementPatch, SplitRequirementInput } from '~/schemas/spec';
@@ -239,6 +240,40 @@ export const useApplyChanges = (projectId: string, specId: string) => {
     mutationFn: () => apiClient.specs.applyChanges(specId),
     onSuccess: (data) => {
       qc.setQueryData(qk.changes(specId), data);
+      refreshProject(qc, projectId);
+    },
+  });
+};
+
+// ─── Jira ────────────────────────────────────────────────────────────────
+
+export const useJira = (projectId: string) => useQuery({ queryKey: qk.jira(projectId), queryFn: () => apiClient.jira.get(projectId) });
+
+export const useJiraPreview = (projectId: string, enabled: boolean) =>
+  useQuery({ queryKey: qk.jiraPreview(projectId), queryFn: () => apiClient.jira.preview(projectId), enabled });
+
+export const useJiraProjects = (projectId: string, enabled: boolean) =>
+  useQuery({ queryKey: qk.jiraProjects(projectId), queryFn: () => apiClient.jira.projects(projectId), enabled, staleTime: 60_000 });
+
+export const useJiraBoards = (projectId: string, projectKey: string | null) =>
+  useQuery({ queryKey: qk.jiraBoards(projectId, projectKey ?? ''), queryFn: () => apiClient.jira.boards(projectId, projectKey!), enabled: Boolean(projectKey), staleTime: 60_000 });
+
+function useJiraMutation<V>(projectId: string, fn: (v: V) => Promise<unknown>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, meta: { silent: true }, onSuccess: () => refreshProject(qc, projectId) });
+}
+
+export const useConnectJira = (projectId: string) => useJiraMutation(projectId, (body: JiraCredentialsInput) => apiClient.jira.connect(projectId, body));
+export const useDisconnectJira = (projectId: string) => useJiraMutation(projectId, () => apiClient.jira.disconnect(projectId));
+export const useSetJiraTarget = (projectId: string) => useJiraMutation(projectId, (body: JiraTargetInput) => apiClient.jira.setTarget(projectId, body));
+/** Dry run or push (a background job followed with useJob(…, 'JIRA_PUSH')). */
+export const usePushToJira = (projectId: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: JiraPushInput) => apiClient.jira.push(projectId, body),
+    meta: { silent: true },
+    onSuccess: (job) => {
+      qc.setQueryData(qk.job(projectId, 'JIRA_PUSH'), { job });
       refreshProject(qc, projectId);
     },
   });

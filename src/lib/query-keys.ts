@@ -13,4 +13,8 @@ export const qk = {
   team: (projectId: string) => ['projects', projectId, 'team'] as const,
   plan: (projectId: string) => ['projects', projectId, 'plan'] as const,
   coverage: (projectId: string) => ['projects', projectId, 'coverage'] as const,
+  jira: (projectId: string) => ['projects', projectId, 'jira'] as const,
+  jiraPreview: (projectId: string) => ['projects', projectId, 'jira', 'preview'] as const,
+  jiraProjects: (projectId: string) => ['projects', projectId, 'jira', 'projects'] as const,
+  jiraBoards: (projectId: string, key: string) => ['projects', projectId, 'jira', 'boards', key] as const,
 };
