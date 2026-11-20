@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   // The workspace has other apps (and lockfiles) above this folder: watch this project only.
   turbopack: { root: process.cwd() },
   // Native / Node-only packages stay out of the bundle.
-  serverExternalPackages: ['pino', 'pino-pretty', 'better-sqlite3', '@prisma/adapter-better-sqlite3', 'pdfjs-dist', '@anthropic-ai/claude-agent-sdk'],
+  serverExternalPackages: ['pino', 'pino-pretty', 'better-sqlite3', '@prisma/adapter-better-sqlite3', 'pdfjs-dist', '@anthropic-ai/claude-agent-sdk', 'playwright-core'],
   experimental: {
     optimizePackageImports: ['iconsax-react', 'date-fns'],
   },
