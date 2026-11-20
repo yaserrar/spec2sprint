@@ -3,7 +3,7 @@ import { isContextModule } from '~/lib/backlog-draft';
 
 /** What the AI may give: 13 stays available by hand, but an AI item must fit a one-week sprint. */
 const ITEM_POINTS = POINTS.filter((p) => p <= 8);
-import type { BacklogInput, EstimateInput, ExtractInput, NameSprintsInput, ProjectContext } from './types';
+import type { BacklogInput, EstimateInput, ExtractInput, NameSprintsInput, ProjectContext, SprintSummaryInput } from './types';
 
 /**
  * Prompts for each AI step. The spec is client data: it is described as a
@@ -124,4 +124,22 @@ ${reqs}
 
 points: one of ${ITEM_POINTS.join(', ')}: size and risk compared with typical items, not hours. Sprints are often
 one week, so stay at 8 or below. rationale: one short sentence.`;
+}
+
+export function sprintSummaryPrompt(input: SprintSummaryInput) {
+  const language = input.language === 'fr' ? 'French' : 'English';
+  const delivered = input.delivered.map((i) => `- ${i.title} (${i.epic}, ${i.type === 'TASK' ? 'technical' : 'feature'})${i.description ? `: ${i.description.slice(0, 240)}` : ''}`).join('\n') || '(nothing)';
+  return `${context(input.project)}
+
+Sprint ${input.sprint.number} of ${input.sprint.total}${input.sprint.name ? ` ("${input.sprint.name}")` : ''} has ended. Write the words of the sprint report the team sends to the client.
+${input.sprint.goal ? `Sprint goal: ${input.sprint.goal}\n` : ''}
+Delivered in this sprint:
+${delivered}
+${input.carried.length ? `\nCarried over to the next sprint: ${input.carried.join('; ')}\n` : ''}${input.nextGoal ? `\nNext sprint's goal: ${input.nextGoal}\n` : ''}${input.notes.trim() ? `\nWhat the team wants the client to know:\n${input.notes.trim()}\n` : ''}
+Write in ${language}, for a client who isn't technical: what they can now see or do, in their product's words.
+- headline: one sentence (at most 90 characters) that says what this sprint brought.
+- summary: two to four sentences. Concrete, warm, professional; no jargon, no item codes, no story points.
+- highlights: three to five short lines (at most 110 characters each), each a result the client can try or
+  notice. Technical work counts only through what it makes possible (faster, safer, ready for…).
+Never invent features that aren't in the list above.`;
 }

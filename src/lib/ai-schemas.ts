@@ -77,3 +77,7 @@ export type SprintNames = z.infer<typeof sprintNamesSchema>;
 
 export const estimateSchema = z.object({ points: z.number().int(), rationale: z.string() });
 export type Estimate = z.infer<typeof estimateSchema>;
+
+/** The client-facing words of a sprint report: drafted by Claude, edited by hand. */
+export const sprintSummarySchema = z.object({ headline: z.string(), summary: z.string(), highlights: z.array(z.string()) });
+export type SprintSummary = z.infer<typeof sprintSummarySchema>;

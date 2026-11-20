@@ -175,4 +175,18 @@ export const fakeProvider: AiProvider = {
     const points = POINTS.find((p) => p >= pointsFor(text)) ?? 8;
     return { points, rationale: `Re-estimated from ${input.requirements.length} requirement${input.requirements.length === 1 ? '' : 's'}.` };
   },
+
+  async sprintSummary(input) {
+    await sleep(STEP_MS / 2);
+    const fr = input.language === 'fr';
+    const stories = input.delivered.filter((i) => i.type !== 'TASK');
+    const main = stories[0]?.epic ?? input.delivered[0]?.epic ?? input.project.name;
+    return {
+      headline: fr ? `${main} : ce sprint a livré ${input.delivered.length} éléments` : `${main}: this sprint delivered ${input.delivered.length} items`,
+      summary: fr
+        ? `Le sprint ${input.sprint.number} a avancé sur ${[...new Set(input.delivered.map((i) => i.epic))].slice(0, 3).join(', ')}. ${input.carried.length ? `${input.carried.length} élément(s) passent au sprint suivant.` : 'Tout ce qui était prévu a été livré.'}`
+        : `Sprint ${input.sprint.number} moved ${[...new Set(input.delivered.map((i) => i.epic))].slice(0, 3).join(', ')} forward. ${input.carried.length ? `${input.carried.length} item(s) move to the next sprint.` : 'Everything planned was delivered.'}`,
+      highlights: (stories.length ? stories : input.delivered).slice(0, 4).map((i) => i.title),
+    };
+  },
 };

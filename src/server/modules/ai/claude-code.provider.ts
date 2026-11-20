@@ -7,9 +7,9 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import type { z } from 'zod';
 import { logger } from '~/server/config/logger';
 import { checkDraft } from './checks';
-import { backlogDraftSchema, estimateSchema, extractionSchema, sprintNamesSchema } from '~/lib/ai-schemas';
+import { backlogDraftSchema, estimateSchema, extractionSchema, sprintNamesSchema, sprintSummarySchema } from '~/lib/ai-schemas';
 import { claudeEnv, claudeExecutable, explainClaudeError } from './claude-code.client';
-import { backlogPrompt, estimatePrompt, extractPrompt, nameSprintsPrompt, SYSTEM } from './prompts';
+import { backlogPrompt, estimatePrompt, extractPrompt, nameSprintsPrompt, sprintSummaryPrompt, SYSTEM } from './prompts';
 import { AiError, type AiProvider } from './types';
 
 /**
@@ -142,6 +142,10 @@ export function createClaudeCodeProvider(config: { model: string | null }): AiPr
 
     async estimate(input) {
       return structured(estimateSchema, estimatePrompt(input), { maxTurns: 4 });
+    },
+
+    async sprintSummary(input) {
+      return structured(sprintSummarySchema, sprintSummaryPrompt(input), { maxTurns: 4 });
     },
   };
 }

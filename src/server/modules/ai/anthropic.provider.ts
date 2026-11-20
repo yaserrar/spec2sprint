@@ -4,8 +4,8 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import type { z } from 'zod';
 import { logger } from '~/server/config/logger';
 import { checkDraft } from './checks';
-import { backlogDraftSchema, estimateSchema, extractionSchema, sprintNamesSchema } from '~/lib/ai-schemas';
-import { backlogPrompt, estimatePrompt, extractPrompt, nameSprintsPrompt, SYSTEM } from './prompts';
+import { backlogDraftSchema, estimateSchema, extractionSchema, sprintNamesSchema, sprintSummarySchema } from '~/lib/ai-schemas';
+import { backlogPrompt, estimatePrompt, extractPrompt, nameSprintsPrompt, sprintSummaryPrompt, SYSTEM } from './prompts';
 import { AiError, type AiProvider } from './types';
 
 /**
@@ -117,6 +117,10 @@ export function createAnthropicProvider(config: { apiKey: string; model: string 
 
     async estimate(input) {
       return structured(estimateSchema, [{ type: 'text', text: estimatePrompt(input) }], { effort: 'medium', maxTokens: 4_000 });
+    },
+
+    async sprintSummary(input) {
+      return structured(sprintSummarySchema, [{ type: 'text', text: sprintSummaryPrompt(input) }], { effort: 'medium', maxTokens: 4_000 });
     },
   };
 }

@@ -1,4 +1,4 @@
-import type { BacklogDraft, Estimate, Extraction, SprintNames } from '~/lib/ai-schemas';
+import type { BacklogDraft, Estimate, Extraction, SprintNames, SprintSummary } from '~/lib/ai-schemas';
 
 /**
  * The AI steps (spec §6). Three implementations: Claude Code with the local
@@ -47,12 +47,24 @@ export type EstimateInput = {
   requirements: { code: string; title: string; text: string }[];
 };
 
+export type SprintSummaryInput = {
+  project: ProjectContext;
+  language: 'fr' | 'en';
+  sprint: { number: number; total: number; name: string; goal: string };
+  delivered: { title: string; epic: string; type: string; description: string }[];
+  carried: string[];
+  nextGoal: string | null;
+  /** What the team wants the client to know (may be empty). */
+  notes: string;
+};
+
 export type AiProvider = {
   name: 'claude-code' | 'anthropic' | 'fake';
   extractRequirements(input: ExtractInput): Promise<Extraction>;
   draftBacklog(input: BacklogInput): Promise<BacklogDraft>;
   nameSprints(input: NameSprintsInput): Promise<SprintNames>;
   estimate(input: EstimateInput): Promise<Estimate>;
+  sprintSummary(input: SprintSummaryInput): Promise<SprintSummary>;
 };
 
 /** An AI step failed in a way the user should read (refusal, invalid output twice, no key). */
