@@ -28,6 +28,7 @@ async function present(projectId: string): Promise<ProjectDto> {
       settings: { select: { projectId: true } },
       plans: { where: { isCurrent: true }, take: 1, select: { result: true } },
       jira: { select: { lastPush: true } },
+      reports: { select: { sprintIndex: true, generatedAt: true } },
     },
   });
   if (!row) throw notFound('Project');
@@ -60,6 +61,7 @@ async function present(projectId: string): Promise<ProjectDto> {
     plan: (plan.sprints ? 'done' : hasItems && teamSet ? 'ready' : 'todo') as StepState,
     coverage: !hasItems ? 'todo' : uncovered ? 'attention' : 'done',
     jira: jiraStep(row.jira?.lastPush ?? null, hasItems),
+    reports: reportsStep(row.plans[0]?.result ?? null, row.reports),
     changes: newer ? 'ready' : active?.appliedAt ? 'done' : 'todo',
   };
 
@@ -84,6 +86,16 @@ async function present(projectId: string): Promise<ProjectDto> {
     },
     steps,
   };
+}
+
+/** Ready when a sprint has ended without a generated report; done when every ended sprint has one. */
+function reportsStep(planResult: string | null, reports: { sprintIndex: number; generatedAt: Date | null }[]): StepState {
+  const sprints = parseJson(planResult, z.object({ sprints: z.array(z.object({ end: z.string() })) }).nullable(), null)?.sprints ?? [];
+  const today = new Date().toISOString().slice(0, 10);
+  const ended = sprints.map((s, i) => ({ i, ended: s.end < today })).filter((s) => s.ended);
+  if (!ended.length) return 'todo';
+  const generated = new Set(reports.filter((r) => r.generatedAt).map((r) => r.sprintIndex));
+  return ended.every((s) => generated.has(s.i)) ? 'done' : 'ready';
 }
 
 /** Done after a push with no failure; attention when something failed; ready once there's a backlog. */

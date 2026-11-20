@@ -23,7 +23,7 @@ export type ProjectDto = {
   latestSpec: SpecVersionDto | null;
   stats: { requirements: number; items: number; points: number; sprints: number | null; endDate: string | null };
   /** Where the project stands in the flow, for the step navigation. */
-  steps: Record<'spec' | 'requirements' | 'backlog' | 'team' | 'plan' | 'coverage' | 'jira' | 'changes', StepState>;
+  steps: Record<'spec' | 'requirements' | 'backlog' | 'team' | 'plan' | 'coverage' | 'jira' | 'reports' | 'changes', StepState>;
 };
 
 export type SpecStatus = 'UPLOADED' | 'EXTRACTING' | 'REVIEW' | 'REVIEWED' | 'FAILED';
@@ -286,4 +286,60 @@ export type JiraPreviewDto = {
   /** Why the plan's sprints can't be pushed (no team, invalid plan…), else null. */
   planIssue: string | null;
   actions: { localType: JiraLocalType; localId: string; title: string; kind: JiraActionKind; jiraKey: string | null; reason: string | null }[];
+};
+
+// ─── Sprint reports ─────────────────────────────────────────────────────────
+
+export type SprintState = 'upcoming' | 'active' | 'ended';
+
+export type ReportBrandingDto = { name: string; logoUrl: string | null; accentColor: string };
+
+export type ReportsOverviewDto = {
+  branding: ReportBrandingDto;
+  /** "jira": done comes from Jira statuses; "manual": ticked in the report. */
+  source: 'jira' | 'manual';
+  jiraError: string | null;
+  planIssue: string | null;
+  sprints: {
+    index: number;
+    number: number;
+    name: string;
+    goal: string;
+    start: string;
+    end: string;
+    state: SprintState;
+    items: number;
+    points: number;
+    /** Done in Jira; null when done isn't known (not in Jira). */
+    doneItems: number | null;
+    /** All done in Jira, or ended: time to write the report. */
+    ready: boolean;
+    report: { generatedAt: ISODate | null; updatedAt: ISODate } | null;
+  }[];
+};
+
+export type SprintReportDto = {
+  index: number;
+  number: number;
+  total: number;
+  name: string;
+  goal: string;
+  start: string;
+  end: string;
+  state: SprintState;
+  source: 'jira' | 'manual';
+  jiraError: string | null;
+  branding: ReportBrandingDto;
+  language: 'fr' | 'en';
+  demoUrl: string;
+  stagingUrl: string;
+  accounts: { label: string; login: string; password: string; note: string }[];
+  links: { label: string; url: string }[];
+  notes: string;
+  knownIssues: string;
+  summary: { headline: string; summary: string; highlights: string[] } | null;
+  items: { id: string; title: string; epic: string; type: 'STORY' | 'TASK'; points: number; jiraKey: string | null; done: boolean }[];
+  saved: boolean;
+  generatedAt: ISODate | null;
+  updatedAt: ISODate | null;
 };
