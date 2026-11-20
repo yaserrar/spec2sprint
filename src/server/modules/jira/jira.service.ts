@@ -266,6 +266,24 @@ export const jiraService = {
     };
   },
 
+  /**
+   * Which pushed items are done in Jira (status category "Done"), in one search.
+   * `connected` is false when the project was never pushed; `error` when Jira
+   * couldn't answer (the caller falls back to ticking by hand).
+   */
+  async doneState(projectId: string): Promise<{ connected: boolean; keys: Map<string, string>; done: Set<string>; error: string | null }> {
+    const conn = await connectionOf(projectId);
+    const itemMaps = conn?.mappings.filter((m) => m.localType === 'ITEM') ?? [];
+    const keys = new Map(itemMaps.map((m) => [m.localId, m.jiraKey]));
+    if (!conn?.jiraProjectKey || !itemMaps.length) return { connected: false, keys, done: new Set(), error: null };
+    try {
+      const doneKeys = await apiOf(conn).searchKeys(`project = "${conn.jiraProjectKey}" AND labels = ${APP_LABEL} AND statusCategory = Done`);
+      return { connected: true, keys, done: new Set(itemMaps.filter((m) => doneKeys.has(m.jiraKey)).map((m) => m.localId)), error: null };
+    } catch (error) {
+      return { connected: true, keys, done: new Set(), error: errorText(error) };
+    }
+  },
+
   async push(projectId: string, input: { dryRun: boolean; confirmUncovered: boolean; only: string[] }) {
     const conn = await connectionOf(projectId);
     if (!conn) throw new HttpError(409, 'Connect to Jira first.', 'JIRA_NOT_CONFIGURED');
