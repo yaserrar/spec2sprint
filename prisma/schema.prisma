@@ -26,22 +26,25 @@ model Settings {
 // ─── 2. Projects & specs ────────────────────────────────────────────────────
 
 model Project {
-  id         String          @id @default(cuid())
-  name       String
-  clientName String?
-  context    String          @default("") // what the product is, who uses it: given to the AI with every step
-  rolesJson  String          @default("[\"backend\",\"frontend\",\"qa\"]") // roles items are assigned to
-  dayRate    Float? // for the change summary (cost of a spec change)
-  currency   String          @default("EUR")
-  createdAt  DateTime        @default(now())
-  updatedAt  DateTime        @updatedAt
-  specs      SpecVersion[]
-  epics      Epic[]
-  team       TeamRole[]
-  settings   PlanSettings?
-  plans      PlanRun[]
-  jobs       Job[]
-  jira       JiraConnection?
+  id          String          @id @default(cuid())
+  name        String
+  clientName  String?
+  context     String          @default("") // what the product is, who uses it: given to the AI with every step
+  rolesJson   String          @default("[\"backend\",\"frontend\",\"qa\"]") // roles items are assigned to
+  dayRate     Float? // for the change summary (cost of a spec change)
+  currency    String          @default("EUR")
+  logoFile    String? // data/brand/<project>.<ext>: shown on sprint reports (else the project name)
+  accentColor String? // #rrggbb for sprint reports (else the app's blue)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  specs       SpecVersion[]
+  epics       Epic[]
+  team        TeamRole[]
+  settings    PlanSettings?
+  plans       PlanRun[]
+  jobs        Job[]
+  jira        JiraConnection?
+  reports     SprintReport[]
 
   @@map("projects")
 }
@@ -206,7 +209,7 @@ model Job {
   id         String    @id @default(cuid())
   projectId  String
   project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  kind       String // EXTRACT | BACKLOG | NAME_SPRINTS | CHANGE_IMPACT | JIRA_PUSH
+  kind       String // EXTRACT | BACKLOG | NAME_SPRINTS | CHANGE_IMPACT | JIRA_PUSH | REPORT_SUMMARY
   targetId   String? // the spec version, for EXTRACT and CHANGE_IMPACT
   status     String    @default("QUEUED") // QUEUED | RUNNING | SUCCEEDED | FAILED
   step       String? // what it's doing now, for the UI
@@ -264,4 +267,35 @@ model JiraMapping {
 
   @@unique([projectId, localType, localId])
   @@map("jira_mappings")
+}
+
+// ─── 7. Sprint reports ──────────────────────────────────────────────────────
+
+/**
+ * The report sent to the client at the end of a sprint: what was delivered,
+ * how to try it, what's next. The details are typed in; the delivered work
+ * is frozen in `snapshot` when the report is generated, so later backlog
+ * changes don't rewrite a report already sent.
+ */
+model SprintReport {
+  id          String    @id @default(cuid())
+  projectId   String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sprintIndex Int // 0-based sprint of the plan
+  language    String    @default("fr") // fr | en
+  demoUrl     String?
+  stagingUrl  String? // the pre-production deployment
+  accounts    String    @default("") // encrypted JSON: test accounts [{ label, login, password, note }]
+  links       String    @default("[]") // JSON [{ label, url }]
+  notes       String    @default("") // for the client: highlights, decisions, what to look at
+  knownIssues String    @default("")
+  doneJson    String    @default("{}") // JSON { itemId: boolean }: done, set by hand when the sprint isn't in Jira
+  summary     String? // JSON { headline, summary, highlights[] }: drafted by Claude, edited by hand
+  snapshot    String? // JSON: the report's data when it was last generated
+  generatedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([projectId, sprintIndex])
+  @@map("sprint_reports")
 }
