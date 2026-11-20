@@ -36,7 +36,8 @@ account it uses. Other options in `.env`: `AI_PROVIDER="anthropic"` with `ANTHRO
 | 5. Plan | Sprints filled by dependencies, priority and capacity per role; load bars, warnings, end date. Drag an item to another sprint (the plan warns, but allows it). Deadline what-if: add people, cut scope, or move the date. Claude names the sprints | Code |
 | 6. Coverage | Requirement × item matrix; uncovered requirements flagged; out-of-scope with a reason; CSV export for the client | Code |
 | 7. Jira | Connect a Jira Cloud site (email + API token, stored encrypted), choose the project and Scrum board, preview, dry run, push: epics, stories and tasks (description and acceptance criteria, points, labels `spec2sprint`, role, `priority-must`, `req-F-10`), the plan's sprints, items moved into them. Pushing again updates what changed and creates nothing twice; descoped items get a `descoped` label, nothing is deleted. One result line per issue, failures retried one by one | Code |
-| 8. Changes | Spec v2: added, removed, changed (word diff) requirements, the items they touch, new drafts and estimates, the delta in points, weeks, person-days and cost, a summary for the client, then apply | AI + code |
+| 8. Reports | After each sprint (ended, or all its items done in Jira), a report for the client: landscape A4, dark, in the project's logo and colour. You add the demo video, the pre-production link, test accounts, other links, notes and known issues; Claude drafts the headline, summary and highlights (French or English, editable); live preview; Chrome prints the PDF (cover, summary and progress, delivered work by epic with requirement codes, try-it page with QR codes, next sprint and carry-over) | You + AI + code |
+| 9. Changes | Spec v2: added, removed, changed (word diff) requirements, the items they touch, new drafts and estimates, the delta in points, weeks, person-days and cost, a summary for the client, then apply | AI + code |
 
 Uncovered requirements block the Jira push unless you confirm they were left out on purpose.
 
@@ -50,8 +51,8 @@ tool, its only tool) or the Anthropic API (`claude-opus-5-5`, PDF input, prompt 
 ## Your data
 
 Everything stays on this machine: `data/app.db` (projects, requirements, backlog, plans, the API key if you
-save it in Settings, and the Jira token, encrypted with `SECRET_KEY` or a key created in `data/.secret-key`) and
-`data/specs/` (the uploaded PDFs). Jira receives the backlog and plan when you push, never the spec itself. The spec goes to Claude (through Claude Code or the API)
+save it in Settings, the Jira token and the reports' test accounts, both encrypted with `SECRET_KEY` or a key created in
+`data/.secret-key`), `data/specs/` (the uploaded PDFs) and `data/brand/` (project logos). Jira receives the backlog and plan when you push, never the spec itself. The spec goes to Claude (through Claude Code or the API)
 to be read, and is never logged. With Claude Code, the PDF is copied to a private temporary folder for the read and
 removed afterwards. The app listens on `127.0.0.1` only and refuses cross-origin requests.
 
@@ -61,7 +62,7 @@ removed afterwards. The app listens on `127.0.0.1` only and refuses cross-origin
 npm run dev          # AI_PROVIDER="fake" in .env to work offline
 npm run typecheck
 npm run lint
-npm test             # planner, what-if, coverage, spec diff, extraction merge, Jira push plan
+npm test             # planner, what-if, coverage, spec diff, extraction merge, Jira push plan, sprint reports
 npm run sample       # rebuild the sample specs in samples/
 ```
 
@@ -73,9 +74,11 @@ src/lib/coverage.ts              coverage matrix and CSV
 src/lib/spec-diff.ts             v1 ↔ v2 matching, classification and word diff
 src/lib/merge-extracted.ts       merges requirements read page range by page range
 src/lib/jira/                    Jira payloads (ADF descriptions, labels), change hashes, push plan (pure, tested)
+src/lib/report/                  sprint report data, French/English labels, page splitting, HTML (pure, tested)
 src/server/modules/ai/           Claude Code provider (default), API provider, offline provider, prompts
 src/server/modules/jira/         Jira client (retries 429), API calls, connect / discover / preview / dry run / push
+src/server/modules/reports/      sprint reports: data, Claude's summary, branding, Chrome PDF printing
 src/server/modules/<feature>/    specs, backlog, plan, coverage, changes, jobs, projects, settings
 src/app/api/**/route.ts          thin handlers through route() (Zod, loopback guard, errors)
-src/components/<feature>/        spec, requirements, backlog, team, plan, coverage, jira, changes
+src/components/<feature>/        spec, requirements, backlog, team, plan, coverage, jira, reports, changes
 ```
