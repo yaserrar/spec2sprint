@@ -30,7 +30,7 @@ const KIND: Record<ChangeKind, { label: string; tone: string }> = {
 };
 
 /**
- * Step 8 (spec §3.8): the client sent a new version of the spec. What
+ * Step 9 (spec §3.8): the client sent a new version of the spec. What
  * changed, which items it touches, and what it costs in points, weeks and
  * money: the base of a change request. Nothing changes in the backlog until
  * "Apply".
@@ -45,7 +45,7 @@ export function ChangesView({ projectId }: { projectId: string }) {
 
   if (specs.isPending) return <Skeleton className="h-96 rounded-2xl" />;
 
-  const header = <StepHeader step="Step 8 · Changes" title="Spec changes" description="When the client sends a new version of the spec: what changed, which items it touches, and the impact in points, weeks and cost." />;
+  const header = <StepHeader step="Step 9 · Changes" title="Spec changes" description="When the client sends a new version of the spec: what changed, which items it touches, and the impact in points, weeks and cost." />;
   if (!active || !target) {
     return (
       <>
