@@ -73,7 +73,19 @@ async function request<T>(method: string, path: string, options: RequestOptions 
   return (isJson ? payload : await res.text()) as T;
 }
 
+/** A file from the API (a PDF): the blob and the name the server gave it. */
+async function file(method: string, path: string): Promise<{ blob: Blob; fileName: string }> {
+  const res = await fetch(buildUrl(path), { method, credentials: 'same-origin' });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => null);
+    throw new ApiError(res.status, payload?.message ?? res.statusText ?? 'Request failed', payload?.code, payload?.details);
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? 'download';
+  return { blob: await res.blob(), fileName: name };
+}
+
 export const api = {
+  file,
   get: <T>(path: string, query?: Query, signal?: AbortSignal) => request<T>('GET', path, { query, signal }),
   post: <T>(path: string, body?: unknown, query?: Query) => request<T>('POST', path, { body: body ?? {}, query }),
   patch: <T>(path: string, body?: unknown) => request<T>('PATCH', path, { body: body ?? {} }),

@@ -6,6 +6,7 @@ import { qk } from '~/lib/query-keys';
 import { apiClient, type JobKind } from '~/services/api';
 import type { ItemInput, ItemPatch } from '~/schemas/backlog';
 import type { JiraCredentialsInput, JiraPushInput, JiraTargetInput } from '~/schemas/jira';
+import type { ReportInput } from '~/schemas/report';
 import type { TeamInput } from '~/schemas/plan';
 import type { ProjectInput, SettingsInput } from '~/schemas/project';
 import type { RequirementInput, RequirementPatch, SplitRequirementInput } from '~/schemas/spec';
@@ -278,3 +279,36 @@ export const usePushToJira = (projectId: string) => {
     },
   });
 };
+
+// ─── Sprint reports ──────────────────────────────────────────────────────
+
+export const useReports = (projectId: string) => useQuery({ queryKey: qk.reports(projectId), queryFn: () => apiClient.reports.overview(projectId) });
+export const useReport = (projectId: string, index: number) => useQuery({ queryKey: qk.report(projectId, index), queryFn: () => apiClient.reports.get(projectId, index) });
+
+/** The report as HTML: refetched after every save (it's under the report's key). */
+export const useReportPreview = (projectId: string, index: number) =>
+  useQuery({ queryKey: qk.reportPreview(projectId, index), queryFn: () => apiClient.reports.preview(projectId, index), placeholderData: (previous) => previous });
+
+export const useSaveReport = (projectId: string, index: number) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ReportInput) => apiClient.reports.save(projectId, index, body),
+    meta: { silent: true },
+    onSuccess: (data) => {
+      qc.setQueryData(qk.report(projectId, index), data);
+      void qc.invalidateQueries({ queryKey: qk.reportPreview(projectId, index) });
+      void qc.invalidateQueries({ queryKey: qk.reports(projectId), exact: true });
+    },
+  });
+};
+
+export const useSummarizeReport = (projectId: string, index: number) => useStartJob(projectId, 'REPORT_SUMMARY', () => apiClient.reports.summarize(projectId, index));
+
+function useBrandingMutation<V>(projectId: string, fn: (v: V) => Promise<unknown>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, meta: { silent: true }, onSuccess: () => void qc.invalidateQueries({ queryKey: qk.reports(projectId) }) });
+}
+
+export const useUploadLogo = (projectId: string) => useBrandingMutation(projectId, (file: File) => apiClient.branding.uploadLogo(projectId, file));
+export const useRemoveLogo = (projectId: string) => useBrandingMutation(projectId, () => apiClient.branding.removeLogo(projectId));
+export const useSetAccent = (projectId: string) => useBrandingMutation(projectId, (color: string | null) => apiClient.branding.setAccent(projectId, color));

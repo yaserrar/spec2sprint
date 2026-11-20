@@ -1,5 +1,6 @@
 import type { ItemInput, ItemPatch } from '~/schemas/backlog';
 import type { JiraCredentialsInput, JiraPushInput, JiraTargetInput } from '~/schemas/jira';
+import type { ReportInput } from '~/schemas/report';
 import type { TeamInput } from '~/schemas/plan';
 import type { ProjectInput, SettingsInput } from '~/schemas/project';
 import type { RequirementInput, RequirementPatch, SplitRequirementInput } from '~/schemas/spec';
@@ -10,6 +11,8 @@ import type {
   JiraDto,
   JiraPreviewDto,
   JobDto,
+  ReportsOverviewDto,
+  SprintReportDto,
   PlanDto,
   ProjectDto,
   SettingsDto,
@@ -20,7 +23,7 @@ import type {
 } from '~/types';
 import { api } from './client';
 
-export type JobKind = 'EXTRACT' | 'BACKLOG' | 'NAME_SPRINTS' | 'CHANGE_IMPACT' | 'JIRA_PUSH';
+export type JobKind = 'EXTRACT' | 'BACKLOG' | 'NAME_SPRINTS' | 'CHANGE_IMPACT' | 'JIRA_PUSH' | 'REPORT_SUMMARY';
 
 /** Every call to the app's API. Components use the hooks in ~/hooks, never this directly. */
 export const apiClient = {
@@ -82,6 +85,24 @@ export const apiClient = {
     renameSprint: (projectId: string, index: number, body: SprintName) => api.put<PlanDto>(`/projects/${projectId}/plan/sprints/${index}`, body),
     pin: (itemId: string, sprint: number | null) => api.post<PlanDto>(`/items/${itemId}/pin`, { sprint }),
     unpinAll: (projectId: string) => api.post<PlanDto>(`/projects/${projectId}/plan/unpin`),
+  },
+  reports: {
+    overview: (projectId: string) => api.get<ReportsOverviewDto>(`/projects/${projectId}/reports`),
+    get: (projectId: string, index: number) => api.get<SprintReportDto>(`/projects/${projectId}/reports/${index}`),
+    save: (projectId: string, index: number, body: ReportInput) => api.put<SprintReportDto>(`/projects/${projectId}/reports/${index}`, body),
+    summarize: (projectId: string, index: number) => api.post<JobDto>(`/projects/${projectId}/reports/${index}/summary`),
+    preview: (projectId: string, index: number) => api.get<string>(`/projects/${projectId}/reports/${index}/preview`),
+    generatePdf: (projectId: string, index: number) => api.file('POST', `/projects/${projectId}/reports/${index}/pdf`),
+    lastPdf: (projectId: string, index: number) => api.file('GET', `/projects/${projectId}/reports/${index}/pdf`),
+  },
+  branding: {
+    uploadLogo: (projectId: string, file: File) => {
+      const form = new FormData();
+      form.set('file', file);
+      return api.upload<{ ok: true }>(`/projects/${projectId}/branding/logo`, form);
+    },
+    removeLogo: (projectId: string) => api.delete<{ ok: true }>(`/projects/${projectId}/branding/logo`),
+    setAccent: (projectId: string, accentColor: string | null) => api.put<{ ok: true }>(`/projects/${projectId}/branding`, { accentColor }),
   },
   jira: {
     get: (projectId: string) => api.get<JiraDto>(`/projects/${projectId}/jira`),
