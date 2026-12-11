@@ -2,6 +2,7 @@
 // Conventions: enums are stored as String and JSON as String; both are
 // validated and parsed with Zod in the service layer.
 // Sections:  1. Settings  2. Projects & specs  3. Backlog  4. Team & plan  5. AI jobs
+//            6. Jira  7. Sprint reports  8. Test plan  9. Risks (test-plan spec §5)
 
 generator client {
   provider = "prisma-client"
@@ -26,25 +27,32 @@ model Settings {
 // ─── 2. Projects & specs ────────────────────────────────────────────────────
 
 model Project {
-  id          String          @id @default(cuid())
-  name        String
-  clientName  String?
-  context     String          @default("") // what the product is, who uses it: given to the AI with every step
-  rolesJson   String          @default("[\"backend\",\"frontend\",\"qa\"]") // roles items are assigned to
-  dayRate     Float? // for the change summary (cost of a spec change)
-  currency    String          @default("EUR")
-  logoFile    String? // data/brand/<project>.<ext>: shown on sprint reports (else the project name)
-  accentColor String? // #rrggbb for sprint reports (else the app's blue)
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
-  specs       SpecVersion[]
-  epics       Epic[]
-  team        TeamRole[]
-  settings    PlanSettings?
-  plans       PlanRun[]
-  jobs        Job[]
-  jira        JiraConnection?
-  reports     SprintReport[]
+  id                   String          @id @default(cuid())
+  name                 String
+  clientName           String?
+  context              String          @default("") // what the product is, who uses it: given to the AI with every step
+  rolesJson            String          @default("[\"backend\",\"frontend\",\"qa\"]") // roles items are assigned to
+  dayRate              Float? // for the change summary (cost of a spec change)
+  currency             String          @default("EUR")
+  logoFile             String? // data/brand/<project>.<ext>: shown on sprint reports (else the project name)
+  accentColor          String? // #rrggbb for sprint reports (else the app's blue)
+  dodJson              String? // JSON [{ id, text }]: the Definition of Done; null = the defaults
+  testCaseSeq          Int             @default(0) // last TC number handed out: only goes up (codes never reused)
+  riskSeq              Int             @default(0) // last R number handed out: only goes up
+  dismissedSignalsJson String          @default("[]") // JSON array of signal keys the user chose to ignore
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+  specs                SpecVersion[]
+  epics                Epic[]
+  team                 TeamRole[]
+  settings             PlanSettings?
+  plans                PlanRun[]
+  jobs                 Job[]
+  jira                 JiraConnection?
+  reports              SprintReport[]
+  testCases            TestCase[]
+  risks                Risk[]
+  riskSnapshots        RiskSnapshot[]
 
   @@map("projects")
 }
@@ -63,6 +71,7 @@ model SpecVersion {
   reviewedAt   DateTime?
   diffJson     String? // v2+: the change impact against the active version
   appliedAt    DateTime? // v2+: changes applied to the backlog
+  appliedDelta String? // v2+: JSON { pointsAdded, pointsRemoved, net, pointsBefore }, written by apply; null for versions applied before
   uploadedAt   DateTime      @default(now())
   requirements Requirement[]
 
@@ -129,6 +138,8 @@ model Item {
   requirements       ItemRequirement[]
   dependsOn          Dependency[]      @relation("from")
   requiredBy         Dependency[]      @relation("to")
+  testCases          TestCase[]
+  riskAction         RiskAction? // set when the item was created from a mitigation action
 
   @@index([epicId, position])
   @@map("items")
@@ -209,7 +220,7 @@ model Job {
   id         String    @id @default(cuid())
   projectId  String
   project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  kind       String // EXTRACT | BACKLOG | NAME_SPRINTS | CHANGE_IMPACT | JIRA_PUSH | REPORT_SUMMARY
+  kind       String // EXTRACT | BACKLOG | NAME_SPRINTS | CHANGE_IMPACT | JIRA_PUSH | REPORT_SUMMARY | TEST_CASES | RISKS
   targetId   String? // the spec version, for EXTRACT and CHANGE_IMPACT
   status     String    @default("QUEUED") // QUEUED | RUNNING | SUCCEEDED | FAILED
   step       String? // what it's doing now, for the UI
@@ -245,6 +256,7 @@ model JiraConnection {
   taskTypeId         String?
   storyPointsFieldId String? // e.g. customfield_10016, differs between sites
   lastPush           String? // JSON: the last push or dry run, with one result per epic, item and sprint
+  pushTestCases      Boolean       @default(true) // add the "Test cases" section to item descriptions
   updatedAt          DateTime      @updatedAt
   mappings           JiraMapping[]
 
@@ -278,24 +290,153 @@ model JiraMapping {
  * changes don't rewrite a report already sent.
  */
 model SprintReport {
-  id          String    @id @default(cuid())
-  projectId   String
-  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  sprintIndex Int // 0-based sprint of the plan
-  language    String    @default("fr") // fr | en
-  demoUrl     String?
-  stagingUrl  String? // the pre-production deployment
-  accounts    String    @default("") // encrypted JSON: test accounts [{ label, login, password, note }]
-  links       String    @default("[]") // JSON [{ label, url }]
-  notes       String    @default("") // for the client: highlights, decisions, what to look at
-  knownIssues String    @default("")
-  doneJson    String    @default("{}") // JSON { itemId: boolean }: done, set by hand when the sprint isn't in Jira
-  summary     String? // JSON { headline, summary, highlights[] }: drafted by Claude, edited by hand
-  snapshot    String? // JSON: the report's data when it was last generated
-  generatedAt DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id           String    @id @default(cuid())
+  projectId    String
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sprintIndex  Int // 0-based sprint of the plan
+  language     String    @default("fr") // fr | en
+  demoUrl      String?
+  stagingUrl   String? // the pre-production deployment
+  accounts     String    @default("") // encrypted JSON: test accounts [{ label, login, password, note }]
+  links        String    @default("[]") // JSON [{ label, url }]
+  notes        String    @default("") // for the client: highlights, decisions, what to look at
+  knownIssues  String    @default("")
+  doneJson     String    @default("{}") // JSON { itemId: boolean }: done, set by hand when the sprint isn't in Jira
+  summary      String? // JSON { headline, summary, highlights[] }: drafted by Claude, edited by hand
+  snapshot     String? // JSON: the report's data when it was last generated
+  includeRisks Boolean? // the risk page: null = automatic (an open High or Critical client risk), true / false = forced
+  generatedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   @@unique([projectId, sprintIndex])
   @@map("sprint_reports")
+}
+
+// ─── 8. Test plan (test-plan spec §3.1) ─────────────────────────────────────
+
+/**
+ * A test case drafted from an acceptance criterion (or written by hand).
+ * `status` is about the text (reviewed or not), `result` about the software;
+ * only a reviewed case has a result (test-plan spec §3.1).
+ */
+model TestCase {
+  id               String    @id @default(cuid())
+  projectId        String
+  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  itemId           String
+  item             Item      @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  code             String // TC-001, from Project.testCaseSeq, never reused
+  title            String
+  kind             String // MAIN | EDGE | ERROR | PERMISSION | NON_FUNCTIONAL
+  level            String // UNIT | API | E2E
+  mode             String    @default("AUTOMATED") // AUTOMATED | MANUAL (UNIT is always AUTOMATED)
+  priority         String    @default("MEDIUM") // HIGH | MEDIUM | LOW
+  criterionIndex   Int? // 0-based index in Item.acceptanceCriteria; null = the whole item
+  criterionText    String    @default("") // the criterion when linked, to re-link after edits
+  requirementCodes String    @default("[]") // JSON: NON_FUNCTIONAL cases, the requirement codes they check
+  preconditions    String    @default("")
+  steps            String    @default("[]") // JSON array of strings, 1 to 8
+  expected         String
+  testData         String    @default("")
+  status           String    @default("DRAFT") // DRAFT | REVIEWED
+  source           String    @default("AI") // AI | MANUAL
+  seenAt           DateTime? // the case's sheet was opened: "read" in the review counter
+  needsReview      Boolean   @default(false)
+  reviewNote       String?
+  result           String    @default("NOT_RUN") // NOT_RUN | PASSED | FAILED | BLOCKED (REVIEWED cases only)
+  resultNote       String?
+  defectKey        String? // FAILED / BLOCKED: the Jira bug key
+  resultSprint     Int? // the sprint (0-based) it was run in
+  resultAt         DateTime?
+  position         Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([projectId, code])
+  @@index([itemId, position])
+  @@map("test_cases")
+}
+
+// ─── 9. Risks (test-plan spec §3.6–3.8) ─────────────────────────────────────
+
+/**
+ * One line of the risk register. Criticality (P × I) and its level are
+ * computed by src/lib/risk/risk-matrix.ts, never stored.
+ */
+model Risk {
+  id                  String       @id @default(cuid())
+  projectId           String
+  project             Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  code                String // R-01, from Project.riskSeq, never reused
+  source              String // COMPUTED | AI | MANUAL
+  signalKey           String? // COMPUTED: e.g. BUS_FACTOR:backend
+  category            String // SCOPE | SCHEDULE | TEAM | TECHNICAL | INTEGRATION | SECURITY | REGULATORY | PERFORMANCE | CLIENT | QUALITY | OPERATIONS
+  title               String
+  cause               String       @default("")
+  consequence         String       @default("")
+  evidence            String       @default("") // COMPUTED: the facts code found
+  probability         Int // 1–4, the current assessment
+  impact              Int // 1–4
+  userScored          Boolean      @default(false) // P or I edited by hand: code stops suggesting
+  residualProbability Int?
+  residualImpact      Int?
+  strategy            String       @default("REDUCE") // AVOID | REDUCE | TRANSFER | ACCEPT
+  contingency         String       @default("")
+  owner               String // a team role, project-lead or client
+  ownerName           String       @default("") // optional free text: "Karim B."
+  indicator           String       @default("") // the early-warning sign
+  status              String       @default("DRAFT") // DRAFT | OPEN | MITIGATING | OCCURRED | CLOSED
+  clientVisible       Boolean      @default(true)
+  relatedCodes        String       @default("[]") // JSON array of requirement codes (re-mapped by spec v2)
+  relatedItemIds      String       @default("[]") // JSON array of item ids (dangling ids are dropped when read)
+  reviewedAt          DateTime? // "Dernière revue"
+  needsReview         Boolean      @default(false)
+  reviewNote          String?
+  position            Int          @default(0)
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  actions             RiskAction[]
+
+  @@unique([projectId, code])
+  @@unique([projectId, signalKey]) // SQLite allows several NULLs
+  @@map("risks")
+}
+
+model RiskAction {
+  id       String  @id @default(cuid())
+  riskId   String
+  risk     Risk    @relation(fields: [riskId], references: [id], onDelete: Cascade)
+  text     String
+  kind     String  @default("TASK") // SPIKE | BUFFER | TASK | DECISION | CONTRACT
+  dueDate  String? // yyyy-mm-dd, from the date picker
+  done     Boolean @default(false)
+  itemId   String? @unique
+  item     Item?   @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  position Int     @default(0)
+
+  @@map("risk_actions")
+}
+
+/**
+ * The register at a point in time: the kickoff baseline, one per sprint
+ * (written with the sprint report), one per COPIL (written with its PDF).
+ * Never rewritten once a later snapshot exists (test-plan spec §3.8).
+ */
+model RiskSnapshot {
+  id          String   @id @default(cuid())
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  kind        String // KICKOFF | SPRINT | COPIL
+  key         String // KICKOFF · SPRINT:3 · COPIL:2027-01-12
+  sprintIndex Int? // SPRINT only
+  date        String // yyyy-mm-dd: the kickoff day, the sprint's end, the COPIL date
+  label       String // "Réunion de lancement" · "Sprint 4" · "COPIL du 12/01/2027"
+  risksJson   String // JSON [{ code, title, category, probability, impact, residualProbability, residualImpact, status, owner, ownerName, clientVisible, reviewedAt, actions: [{ text, kind, dueDate, done }] }]
+  docJson     String? // KICKOFF / COPIL: the frozen client document { language, mode, data }, printed again by GET
+  takenAt     DateTime @default(now())
+
+  @@unique([projectId, key])
+  @@index([projectId, date])
+  @@map("risk_snapshots")
 }
