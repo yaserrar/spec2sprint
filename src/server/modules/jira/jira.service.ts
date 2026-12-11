@@ -101,6 +101,7 @@ function present(conn: Connection): JiraConnectionDto {
     storyPointsFieldId: conn.storyPointsFieldId,
     mapped: { epics: count('EPIC'), items: count('ITEM'), sprints: count('SPRINT') },
     lastPush: parseJson(conn.lastPush, reportSchema.nullable(), null),
+    pushTestCases: conn.pushTestCases,
   };
 }
 
@@ -262,6 +263,7 @@ export const jiraService = {
       moves,
       uncovered: await uncoveredOf(projectId),
       planIssue: local.planIssue,
+      withoutTests: await prisma.item.count({ where: { epic: { projectId }, status: 'ACTIVE', isTemplate: false, testCases: { none: { status: 'REVIEWED' } } } }),
       actions: actions.map((a) => ({ ...a, reason: a.reason ?? null })),
     };
   },

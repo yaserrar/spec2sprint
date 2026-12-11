@@ -1,13 +1,27 @@
-import type { ItemInput, ItemPatch } from '~/schemas/backlog';
-import type { JiraCredentialsInput, JiraPushInput, JiraTargetInput } from '~/schemas/jira';
+import type { GenerateBacklogInput, ItemInput, ItemPatch } from '~/schemas/backlog';
+import type { JiraCredentialsInput, JiraOptionsInput, JiraPushInput, JiraTargetInput } from '~/schemas/jira';
 import type { ReportInput } from '~/schemas/report';
 import type { TeamInput } from '~/schemas/plan';
 import type { ProjectInput, SettingsInput } from '~/schemas/project';
+import type {
+  ActionToBacklogInput,
+  AddSignalsInput,
+  DismissSignalInput,
+  GenerateRisksInput,
+  RiskActionInput,
+  RiskActionPatch,
+  RiskDocMode,
+  RiskInput,
+  RiskPatch,
+  RiskPdfInput,
+} from '~/schemas/risks';
 import type { RequirementInput, RequirementPatch, SplitRequirementInput } from '~/schemas/spec';
+import type { CreateTestCaseInput, DodInput, GenerateTestCasesInput, Language, RecordResultsInput, TestCasePatch } from '~/schemas/tests';
 import type {
   BacklogDto,
   ChangeImpactDto,
   CoverageDto,
+  DodDto,
   JiraDto,
   JiraPreviewDto,
   JobDto,
@@ -15,15 +29,22 @@ import type {
   SprintReportDto,
   PlanDto,
   ProjectDto,
+  RiskActionDto,
+  RiskDto,
+  RiskMapDto,
+  RiskSnapshotDto,
   SettingsDto,
   SpecDetailDto,
   SpecVersionDto,
   SprintName,
   TeamDto,
+  TestCaseDto,
+  TestPlanDto,
 } from '~/types';
 import { api } from './client';
 
-export type JobKind = 'EXTRACT' | 'BACKLOG' | 'NAME_SPRINTS' | 'CHANGE_IMPACT' | 'JIRA_PUSH' | 'REPORT_SUMMARY';
+/** Kept in sync with JOB_KINDS (src/server/modules/jobs/jobs.service.ts). */
+export type JobKind = 'EXTRACT' | 'BACKLOG' | 'NAME_SPRINTS' | 'CHANGE_IMPACT' | 'JIRA_PUSH' | 'REPORT_SUMMARY' | 'TEST_CASES' | 'RISKS';
 
 /** Every call to the app's API. Components use the hooks in ~/hooks, never this directly. */
 export const apiClient = {
@@ -65,7 +86,8 @@ export const apiClient = {
   },
   backlog: {
     get: (projectId: string) => api.get<BacklogDto>(`/projects/${projectId}/backlog`),
-    generate: (projectId: string) => api.post<JobDto>(`/projects/${projectId}/backlog/generate`),
+    /** 409 CONFIRMATION_REQUIRED (counts in `details`) when it would delete reviewed work and `confirmLoss` isn't set. */
+    generate: (projectId: string, body: GenerateBacklogInput = {}) => api.post<JobDto>(`/projects/${projectId}/backlog/generate`, body),
     createEpic: (projectId: string, body: { title: string; description: string }) => api.post<BacklogDto>(`/projects/${projectId}/epics`, body),
     updateEpic: (epicId: string, body: { title?: string; description?: string; position?: number }) => api.patch<BacklogDto>(`/epics/${epicId}`, body),
     removeEpic: (epicId: string) => api.delete<BacklogDto>(`/epics/${epicId}`),
@@ -113,9 +135,46 @@ export const apiClient = {
     setTarget: (projectId: string, body: JiraTargetInput) => api.put<JiraDto>(`/projects/${projectId}/jira/target`, body),
     preview: (projectId: string) => api.get<JiraPreviewDto>(`/projects/${projectId}/jira/preview`),
     push: (projectId: string, body: JiraPushInput) => api.post<JobDto>(`/projects/${projectId}/jira/push`, body),
+    setOptions: (projectId: string, body: JiraOptionsInput) => api.patch<JiraDto>(`/projects/${projectId}/jira/options`, body),
   },
   coverage: {
     get: (projectId: string) => api.get<CoverageDto>(`/projects/${projectId}/coverage`),
     csvUrl: (projectId: string) => `/api/projects/${projectId}/coverage/csv`,
+  },
+  /** The test plan (test-plan spec §4.1). */
+  tests: {
+    get: (projectId: string) => api.get<TestPlanDto>(`/projects/${projectId}/tests`),
+    generate: (projectId: string, body: GenerateTestCasesInput) => api.post<JobDto>(`/projects/${projectId}/tests/generate`, body),
+    csvUrl: (projectId: string, lang: Language, drafts = false) => `/api/projects/${projectId}/tests/csv?lang=${lang}&drafts=${drafts ? 1 : 0}`,
+    playwrightUrl: (projectId: string) => `/api/projects/${projectId}/tests/playwright`,
+    saveDod: (projectId: string, body: DodInput) => api.put<DodDto>(`/projects/${projectId}/dod`, body),
+    createCase: (body: CreateTestCaseInput) => api.post<TestCaseDto>('/test-cases', body),
+    updateCase: (caseId: string, body: TestCasePatch) => api.patch<TestCaseDto>(`/test-cases/${caseId}`, body),
+    removeCase: (caseId: string) => api.delete<void>(`/test-cases/${caseId}`),
+    review: (ids: string[]) => api.post<{ count: number }>('/test-cases/review', { ids }),
+    /** 422 when a case is still a draft. */
+    recordResults: (body: RecordResultsInput) => api.post<{ count: number }>('/test-cases/results', body),
+  },
+  /** The risk map (test-plan spec §4.1). */
+  risks: {
+    get: (projectId: string) => api.get<RiskMapDto>(`/projects/${projectId}/risks`),
+    generate: (projectId: string, body: GenerateRisksInput) => api.post<JobDto>(`/projects/${projectId}/risks/generate`, body),
+    create: (projectId: string, body: RiskInput) => api.post<RiskDto>(`/projects/${projectId}/risks`, body),
+    /** One computed signal, or every NEW one, added to the register. */
+    addSignals: (projectId: string, body: AddSignalsInput) => api.post<{ count: number }>(`/projects/${projectId}/risks`, body),
+    dismiss: (projectId: string, body: DismissSignalInput) => api.put<{ dismissed: string[] }>(`/projects/${projectId}/risks/dismissed`, body),
+    update: (riskId: string, body: RiskPatch) => api.patch<RiskDto>(`/risks/${riskId}`, body),
+    remove: (riskId: string) => api.delete<void>(`/risks/${riskId}`),
+    review: (ids: string[]) => api.post<{ count: number }>('/risks/review', { ids }),
+    createAction: (riskId: string, body: RiskActionInput) => api.post<RiskActionDto>(`/risks/${riskId}/actions`, body),
+    updateAction: (actionId: string, body: RiskActionPatch) => api.patch<RiskActionDto>(`/risk-actions/${actionId}`, body),
+    removeAction: (actionId: string) => api.delete<void>(`/risk-actions/${actionId}`),
+    toBacklog: (actionId: string, body: ActionToBacklogInput) => api.post<{ itemId: string }>(`/risk-actions/${actionId}/to-backlog`, body),
+    baseline: (projectId: string) => api.post<RiskSnapshotDto>(`/projects/${projectId}/risks/baseline`),
+    csvUrl: (projectId: string, lang: Language, drafts = false) => `/api/projects/${projectId}/risks/csv?lang=${lang}&drafts=${drafts ? 1 : 0}`,
+    preview: (projectId: string, query: { lang: Language; mode: RiskDocMode; date: string | null }) => api.get<string>(`/projects/${projectId}/risks/preview`, query),
+    /** Writes the KICKOFF / COPIL snapshot with the frozen document, and returns the PDF. */
+    generatePdf: (projectId: string, body: RiskPdfInput) => api.file('POST', `/projects/${projectId}/risks/pdf`, body),
+    snapshotPdf: (snapshotId: string) => api.file('GET', `/risk-snapshots/${snapshotId}/pdf`),
   },
 };

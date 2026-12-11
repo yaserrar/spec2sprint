@@ -19,7 +19,11 @@ async function load(projectId: string) {
     : [];
   const items = await prisma.item.findMany({
     where: { epic: { projectId } },
-    include: { epic: { select: { title: true, position: true } }, requirements: { select: { requirementId: true } } },
+    include: {
+      epic: { select: { title: true, position: true } },
+      requirements: { select: { requirementId: true } },
+      riskAction: { select: { risk: { select: { code: true } } } },
+    },
     orderBy: [{ epic: { position: 'asc' } }, { position: 'asc' }],
   });
   return { project, active, requirements, items };
@@ -35,8 +39,13 @@ export const coverageService = {
     );
     return {
       coverage,
+      traceability: null,
       requirements: reqs,
-      items: Object.fromEntries(items.filter((i) => i.status !== 'DESCOPED').map((i) => [i.id, { id: i.id, title: i.title, isTemplate: i.isTemplate, epic: i.epic.title }])),
+      items: Object.fromEntries(
+        items
+          .filter((i) => i.status !== 'DESCOPED')
+          .map((i) => [i.id, { id: i.id, title: i.title, isTemplate: i.isTemplate, epic: i.epic.title, riskCode: i.riskAction?.risk.code ?? null }]),
+      ),
       spec: active ? presentSpec(active) : null,
     };
   },

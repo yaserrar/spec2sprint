@@ -73,9 +73,14 @@ async function request<T>(method: string, path: string, options: RequestOptions 
   return (isJson ? payload : await res.text()) as T;
 }
 
-/** A file from the API (a PDF): the blob and the name the server gave it. */
-async function file(method: string, path: string): Promise<{ blob: Blob; fileName: string }> {
-  const res = await fetch(buildUrl(path), { method, credentials: 'same-origin' });
+/** A file from the API (a PDF): the blob and the name the server gave it. A body, when given, is sent as JSON. */
+async function file(method: string, path: string, body?: unknown): Promise<{ blob: Blob; fileName: string }> {
+  const res = await fetch(buildUrl(path), {
+    method,
+    credentials: 'same-origin',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
   if (!res.ok) {
     const payload = await res.json().catch(() => null);
     throw new ApiError(res.status, payload?.message ?? res.statusText ?? 'Request failed', payload?.code, payload?.details);

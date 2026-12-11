@@ -231,6 +231,7 @@ export const reportsService = {
       notes: f.notes,
       knownIssues: f.knownIssues,
       summary: f.summary,
+      includeRisks: row?.includeRisks ?? null,
       items: sprint.itemIds.map((id) => {
         const i = ctx.items.get(id)!;
         return { id, title: i.title, epic: i.epic, type: i.type, points: i.points, jiraKey: i.jiraKey, done: isDone(ctx, sprint, id, f.done) };
@@ -254,6 +255,8 @@ export const reportsService = {
       knownIssues: input.knownIssues,
       doneJson: JSON.stringify(input.done),
       summary: input.summary ? JSON.stringify({ ...input.summary, highlights: input.summary.highlights.filter(Boolean) }) : null,
+      // The risk page (test-plan spec §3.8): left out = unchanged.
+      ...(input.includeRisks !== undefined ? { includeRisks: input.includeRisks } : {}),
     };
     await prisma.sprintReport.upsert({
       where: { projectId_sprintIndex: { projectId, sprintIndex: index } },

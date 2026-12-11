@@ -35,7 +35,7 @@ async function present(projectId: string): Promise<ProjectDto> {
 
   const active = row.specs.find((s) => s.isActive) ?? null;
   const latest = row.specs[0] ?? null;
-  const [items, uncovered] = await Promise.all([
+  const [items, uncovered, tests, risks] = await Promise.all([
     prisma.item.aggregate({ where: { epic: { projectId }, status: 'ACTIVE' }, _count: true, _sum: { points: true } }),
     active
       ? prisma.requirement.count({
@@ -47,6 +47,8 @@ async function present(projectId: string): Promise<ProjectDto> {
           },
         })
       : Promise.resolve(0),
+    testsFacts(projectId),
+    risksFacts(projectId),
   ]);
   const plan = parseJson(row.plans[0]?.result, planEnd, {}) as Partial<Plan>;
 
@@ -59,7 +61,9 @@ async function present(projectId: string): Promise<ProjectDto> {
     backlog: hasItems ? 'done' : active ? 'ready' : 'todo',
     team: teamSet ? 'done' : hasItems ? 'ready' : 'todo',
     plan: (plan.sprints ? 'done' : hasItems && teamSet ? 'ready' : 'todo') as StepState,
+    tests: !hasItems ? 'todo' : tests.attention ? 'attention' : tests.withoutCase ? 'ready' : 'done',
     coverage: !hasItems ? 'todo' : uncovered ? 'attention' : 'done',
+    risks: !active ? 'todo' : risks.attention ? 'attention' : !risks.reviewed ? 'ready' : 'done',
     jira: jiraStep(row.jira?.lastPush ?? null, hasItems),
     reports: reportsStep(row.plans[0]?.result ?? null, row.reports),
     changes: newer ? 'ready' : active?.appliedAt ? 'done' : 'todo',
@@ -86,6 +90,47 @@ async function present(projectId: string): Promise<ProjectDto> {
     },
     steps,
   };
+}
+
+/**
+ * The test plan's state (test-plan spec §3.9), from stored data only: attention
+ * for a case to review again or a failed result; ready while an active,
+ * non-template, non-mitigation item with criteria has no reviewed case.
+ */
+async function testsFacts(projectId: string) {
+  const active = { epic: { projectId }, status: 'ACTIVE' };
+  const [attention, withoutCase] = await Promise.all([
+    prisma.testCase.count({ where: { projectId, item: active, OR: [{ needsReview: true }, { result: 'FAILED' }] } }),
+    prisma.item.count({
+      where: { ...active, isTemplate: false, riskAction: { is: null }, acceptanceCriteria: { not: '[]' }, testCases: { none: { status: 'REVIEWED' } } },
+    }),
+  ]);
+  return { attention: attention > 0, withoutCase: withoutCase > 0 };
+}
+
+/**
+ * The risk map's state (test-plan spec §3.9): attention for a risk to review
+ * again, or an open Critical risk with no action. Critical is the top-right of
+ * the level grid (test-plan spec §3.6): P4 × I3, P4 × I4 and P3 × I4.
+ */
+async function risksFacts(projectId: string) {
+  const [reviewed, attention] = await Promise.all([
+    prisma.risk.count({ where: { projectId, status: { not: 'DRAFT' } } }),
+    prisma.risk.count({
+      where: {
+        projectId,
+        OR: [
+          { needsReview: true },
+          {
+            status: { in: ['OPEN', 'MITIGATING'] },
+            actions: { none: {} },
+            OR: [{ probability: 4, impact: { gte: 3 } }, { probability: 3, impact: 4 }],
+          },
+        ],
+      },
+    }),
+  ]);
+  return { reviewed: reviewed > 0, attention: attention > 0 };
 }
 
 /** Ready when a sprint has ended without a generated report; done when every ended sprint has one. */

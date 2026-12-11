@@ -9,7 +9,7 @@ import { AiError } from '~/server/modules/ai';
  * and returns at once, the UI polls its progress. One job per kind and
  * project at a time. A server restart marks running jobs as failed.
  */
-export const JOB_KINDS = ['EXTRACT', 'BACKLOG', 'NAME_SPRINTS', 'CHANGE_IMPACT', 'JIRA_PUSH', 'REPORT_SUMMARY'] as const;
+export const JOB_KINDS = ['EXTRACT', 'BACKLOG', 'NAME_SPRINTS', 'CHANGE_IMPACT', 'JIRA_PUSH', 'REPORT_SUMMARY', 'TEST_CASES', 'RISKS'] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 export type JobContext = {
