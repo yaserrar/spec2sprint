@@ -9,6 +9,7 @@ import { Add, ArrowRight2, Edit2, Layer, MagicStar, More, Trash, Warning2 } from
 import { toast } from 'sonner';
 import { JobProgress } from '~/components/project/job-progress';
 import { StepHeader } from '~/components/project/step-header';
+import { stepLabel } from '~/constants/steps';
 import { confirm } from '~/components/shared/confirm-dialog';
 import { EmptyState } from '~/components/shared/empty-state';
 import { Highlight } from '~/components/shared/highlight';
@@ -98,7 +99,7 @@ export function BacklogView({ projectId }: { projectId: string }) {
   return (
     <div className="flex flex-col">
       <StepHeader
-        step="Step 3 · Backlog"
+        step={stepLabel('backlog')}
         title="Backlog"
         description={data?.totals.items ? `${plural(data.epics.length, 'epic')}, ${plural(data.totals.items, 'item')}, ${plural(data.totals.points, 'point')}.` : 'Claude drafts epics, stories and tasks from the reviewed requirements, one module at a time.'}
         actions={

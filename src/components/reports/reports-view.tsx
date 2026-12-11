@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ArrowRight2, DocumentText, GalleryAdd, InfoCircle, Trash, Warning2 } from 'iconsax-react';
 import { toast } from 'sonner';
 import { StepHeader } from '~/components/project/step-header';
+import { stepLabel } from '~/constants/steps';
 import { EmptyState } from '~/components/shared/empty-state';
 import { RelativeTime } from '~/components/shared/relative-time';
 import { Button } from '~/components/ui/button';
@@ -19,7 +20,7 @@ import type { ReportBrandingDto, ReportsOverviewDto } from '~/types';
 const SWATCHES = ['#3f74f2', '#ffc940', '#22c55e', '#ef4444', '#a855f7', '#14b8a6', '#f97316', '#ec4899'];
 
 /**
- * Step 8: a branded report for the client at the end of each sprint. A sprint
+ * Step 10: a branded report for the client at the end of each sprint. A sprint
  * is ready for its report when it has ended, or when all its items are done
  * in Jira.
  */
@@ -29,7 +30,7 @@ export function ReportsView({ projectId }: { projectId: string }) {
   return (
     <div className="flex flex-col gap-5">
       <StepHeader
-        step="Step 8 · Reports"
+        step={stepLabel('reports')}
         title="Sprint reports"
         description="At the end of each sprint, a report for the client in the project’s colours: what was delivered, how to try it, what’s next. Landscape, dark, ready to send as a PDF."
       />

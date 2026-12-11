@@ -7,6 +7,7 @@ import { ArrowRight2, Calendar2, Danger, Edit2, Flag2, Lock1, MagicStar, Scissor
 import { toast } from 'sonner';
 import { JobProgress } from '~/components/project/job-progress';
 import { StepHeader } from '~/components/project/step-header';
+import { stepLabel } from '~/constants/steps';
 import { EmptyState } from '~/components/shared/empty-state';
 import { Button } from '~/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/components/ui/dialog';
@@ -25,7 +26,7 @@ import { PointsBadge, PriorityPill } from '~/components/backlog/pills';
 type OkPlan = Extract<PlanDto, { state: 'ok' }>;
 
 /**
- * Step 5 (spec §3.4–3.5): the plan comes from deterministic code (same input,
+ * Step 6 (spec §3.4–3.5): the plan comes from deterministic code (same input,
  * same plan). Drag an item to another sprint to pin it there: the plan warns
  * when that breaks a dependency or overloads a role, but allows it.
  */
@@ -39,7 +40,7 @@ export function PlanView({ projectId }: { projectId: string }) {
   return (
     <div className="flex flex-col">
       <StepHeader
-        step="Step 5 · Plan"
+        step={stepLabel('plan')}
         title="Sprint plan"
         description="Computed by plain code from the backlog and the team: dependencies first, then priority, within each role’s capacity. The same input always gives the same plan."
         actions={

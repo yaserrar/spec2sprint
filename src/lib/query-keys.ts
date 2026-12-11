@@ -1,3 +1,5 @@
+import type { RiskDocMode } from '~/schemas/risks';
+import type { Language } from '~/schemas/tests';
 import type { JobKind } from '~/services/api';
 
 /** Every React Query key. Anything under a project starts with ['projects', id], so one invalidation refreshes it all. */
@@ -13,6 +15,9 @@ export const qk = {
   team: (projectId: string) => ['projects', projectId, 'team'] as const,
   plan: (projectId: string) => ['projects', projectId, 'plan'] as const,
   coverage: (projectId: string) => ['projects', projectId, 'coverage'] as const,
+  tests: (projectId: string) => ['projects', projectId, 'tests'] as const,
+  risks: (projectId: string) => ['projects', projectId, 'risks'] as const,
+  riskPreview: (projectId: string, lang: Language, mode: RiskDocMode, date: string | null) => ['projects', projectId, 'risks', 'preview', lang, mode, date] as const,
   jira: (projectId: string) => ['projects', projectId, 'jira'] as const,
   reports: (projectId: string) => ['projects', projectId, 'reports'] as const,
   report: (projectId: string, index: number) => ['projects', projectId, 'reports', index] as const,

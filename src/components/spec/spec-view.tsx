@@ -6,6 +6,7 @@ import { ArrowRight2, DocumentText, InfoCircle, Refresh2, Trash } from 'iconsax-
 import { toast } from 'sonner';
 import { JobProgress } from '~/components/project/job-progress';
 import { StepHeader } from '~/components/project/step-header';
+import { stepLabel } from '~/constants/steps';
 import { confirm } from '~/components/shared/confirm-dialog';
 import { RelativeTime } from '~/components/shared/relative-time';
 import { Button } from '~/components/ui/button';
@@ -37,7 +38,7 @@ export function SpecView({ projectId }: { projectId: string }) {
   return (
     <div className="flex flex-col gap-6">
       <StepHeader
-        step="Step 1 · Spec"
+        step={stepLabel('spec')}
         title="The client’s spec"
         description="Upload the PDF. Claude reads it and lists every requirement, business rule and screen, each with the page it comes from."
       />

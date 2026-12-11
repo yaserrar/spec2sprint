@@ -4,13 +4,26 @@ import * as React from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { qk } from '~/lib/query-keys';
 import { apiClient, type JobKind } from '~/services/api';
-import type { ItemInput, ItemPatch } from '~/schemas/backlog';
-import type { JiraCredentialsInput, JiraPushInput, JiraTargetInput } from '~/schemas/jira';
+import type { GenerateBacklogInput, ItemInput, ItemPatch } from '~/schemas/backlog';
+import type { JiraCredentialsInput, JiraOptionsInput, JiraPushInput, JiraTargetInput } from '~/schemas/jira';
 import type { ReportInput } from '~/schemas/report';
 import type { TeamInput } from '~/schemas/plan';
 import type { ProjectInput, SettingsInput } from '~/schemas/project';
+import type {
+  ActionToBacklogInput,
+  AddSignalsInput,
+  DismissSignalInput,
+  GenerateRisksInput,
+  RiskActionInput,
+  RiskActionPatch,
+  RiskDocMode,
+  RiskInput,
+  RiskPatch,
+  RiskPdfInput,
+} from '~/schemas/risks';
 import type { RequirementInput, RequirementPatch, SplitRequirementInput } from '~/schemas/spec';
-import type { BacklogDto, JobDto, PlanDto, SpecDetailDto, SprintName } from '~/types';
+import type { CreateTestCaseInput, DodInput, GenerateTestCasesInput, Language, RecordResultsInput, TestCasePatch } from '~/schemas/tests';
+import type { BacklogDto, JobDto, PlanDto, SpecDetailDto, SprintName, TestCaseDto, TestPlanDto } from '~/types';
 
 /** Everything under a project (and every spec) is refetched after a change. */
 export function refreshProject(qc: QueryClient, projectId: string) {
@@ -92,7 +105,7 @@ export function useJob(projectId: string, kind: JobKind, enabled = true) {
 export const isRunning = (job: JobDto | null | undefined) => job?.status === 'RUNNING' || job?.status === 'QUEUED';
 
 /** Starts a job, then lets useJob follow it. */
-function useStartJob(projectId: string, kind: JobKind, start: () => Promise<JobDto>) {
+function useStartJob<V = void>(projectId: string, kind: JobKind, start: (variables: V) => Promise<JobDto>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: start,
@@ -164,7 +177,9 @@ export const useDeleteSpec = (projectId: string) => {
 
 export const useBacklog = (projectId: string) => useQuery({ queryKey: qk.backlog(projectId), queryFn: () => apiClient.backlog.get(projectId) });
 
-export const useGenerateBacklog = (projectId: string) => useStartJob(projectId, 'BACKLOG', () => apiClient.backlog.generate(projectId));
+/** Silent: a 409 CONFIRMATION_REQUIRED is answered by the regenerate dialog, which sends `confirmLoss: true` (test-plan spec §3.1). */
+export const useGenerateBacklog = (projectId: string) =>
+  useStartJob(projectId, 'BACKLOG', (body: GenerateBacklogInput | void) => apiClient.backlog.generate(projectId, body ?? {}));
 
 /** Backlog edits return the whole backlog: written to the cache at once, the rest refetched. */
 function useBacklogMutation<V>(projectId: string, fn: (v: V) => Promise<BacklogDto>, silent = false) {
@@ -267,6 +282,8 @@ function useJiraMutation<V>(projectId: string, fn: (v: V) => Promise<unknown>) {
 export const useConnectJira = (projectId: string) => useJiraMutation(projectId, (body: JiraCredentialsInput) => apiClient.jira.connect(projectId, body));
 export const useDisconnectJira = (projectId: string) => useJiraMutation(projectId, () => apiClient.jira.disconnect(projectId));
 export const useSetJiraTarget = (projectId: string) => useJiraMutation(projectId, (body: JiraTargetInput) => apiClient.jira.setTarget(projectId, body));
+/** "Push test cases in descriptions" (test-plan spec §7.1). */
+export const useJiraOptions = (projectId: string) => useJiraMutation(projectId, (body: JiraOptionsInput) => apiClient.jira.setOptions(projectId, body));
 /** Dry run or push (a background job followed with useJob(…, 'JIRA_PUSH')). */
 export const usePushToJira = (projectId: string) => {
   const qc = useQueryClient();
@@ -312,3 +329,116 @@ function useBrandingMutation<V>(projectId: string, fn: (v: V) => Promise<unknown
 export const useUploadLogo = (projectId: string) => useBrandingMutation(projectId, (file: File) => apiClient.branding.uploadLogo(projectId, file));
 export const useRemoveLogo = (projectId: string) => useBrandingMutation(projectId, () => apiClient.branding.removeLogo(projectId));
 export const useSetAccent = (projectId: string) => useBrandingMutation(projectId, (color: string | null) => apiClient.branding.setAccent(projectId, color));
+
+// ─── Test plan (test-plan spec §4.2) ─────────────────────────────────────
+
+export const useTestPlan = (projectId: string) => useQuery({ queryKey: qk.tests(projectId), queryFn: () => apiClient.tests.get(projectId) });
+
+/** Background job followed with useJob(…, 'TEST_CASES'). */
+export const useGenerateTestCases = (projectId: string) => useStartJob(projectId, 'TEST_CASES', (body: GenerateTestCasesInput) => apiClient.tests.generate(projectId, body));
+
+/** Writes a changed case into the cached test plan at once; the rest is refetched. */
+function putCase(plan: TestPlanDto, next: TestCaseDto): TestPlanDto {
+  return {
+    ...plan,
+    epics: plan.epics.map((e) => ({ ...e, items: e.items.map((i) => (i.id === next.itemId ? { ...i, cases: i.cases.map((c) => (c.id === next.id ? next : c)) } : i)) })),
+  };
+}
+
+function useTestsMutation<V, R>(projectId: string, fn: (v: V) => Promise<R>, silent = false, apply?: (plan: TestPlanDto, result: R) => TestPlanDto) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    meta: { silent },
+    onSuccess: (result) => {
+      if (apply) qc.setQueryData<TestPlanDto>(qk.tests(projectId), (plan) => (plan ? apply(plan, result) : plan));
+      refreshProject(qc, projectId);
+    },
+  });
+}
+
+export const useCreateTestCase = (projectId: string) => useTestsMutation(projectId, (body: CreateTestCaseInput) => apiClient.tests.createCase(body), true);
+export const useUpdateTestCase = (projectId: string) =>
+  useTestsMutation(projectId, ({ id, body }: { id: string; body: TestCasePatch }) => apiClient.tests.updateCase(id, body), true, putCase);
+export const useRemoveTestCase = (projectId: string) => useTestsMutation(projectId, (id: string) => apiClient.tests.removeCase(id));
+export const useReviewTestCases = (projectId: string) => useTestsMutation(projectId, (ids: string[]) => apiClient.tests.review(ids));
+export const useSaveDod = (projectId: string) =>
+  useTestsMutation(projectId, (body: DodInput) => apiClient.tests.saveDod(projectId, body), true, (plan, dod) => ({ ...plan, dod }));
+
+/** Results show at once and roll back if the API refuses them (a draft case, a bad defect key). */
+export const useRecordResults = (projectId: string) => {
+  const qc = useQueryClient();
+  const key = qk.tests(projectId);
+  return useMutation({
+    mutationFn: (body: RecordResultsInput) => apiClient.tests.recordResults(body),
+    onMutate: async (body) => {
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<TestPlanDto>(key);
+      if (previous) {
+        const results = new Map(body.results.map((r) => [r.id, r]));
+        qc.setQueryData<TestPlanDto>(key, {
+          ...previous,
+          epics: previous.epics.map((e) => ({
+            ...e,
+            items: e.items.map((i) => ({
+              ...i,
+              cases: i.cases.map((c) => {
+                const r = results.get(c.id);
+                return r ? { ...c, result: r.result, resultNote: r.note ?? null, defectKey: r.defectKey ?? null, resultSprint: body.sprintIndex } : c;
+              }),
+            })),
+          })),
+        });
+      }
+      return { previous };
+    },
+    onError: (_error, _body, context) => {
+      if (context?.previous) qc.setQueryData(key, context.previous);
+    },
+    onSettled: () => refreshProject(qc, projectId),
+  });
+};
+
+// ─── Risk map (test-plan spec §4.2) ──────────────────────────────────────
+
+export const useRiskMap = (projectId: string) => useQuery({ queryKey: qk.risks(projectId), queryFn: () => apiClient.risks.get(projectId) });
+
+/** Background job followed with useJob(…, 'RISKS'). */
+export const useGenerateRisks = (projectId: string) => useStartJob(projectId, 'RISKS', (body: GenerateRisksInput) => apiClient.risks.generate(projectId, body));
+
+/** Risk edits refetch everything under the project: an action added to the backlog changes the backlog and the plan too. */
+function useRiskMutation<V, R>(projectId: string, fn: (v: V) => Promise<R>, silent = false) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, meta: { silent }, onSuccess: () => refreshProject(qc, projectId) });
+}
+
+export const useCreateRisk = (projectId: string) => useRiskMutation(projectId, (body: RiskInput) => apiClient.risks.create(projectId, body), true);
+export const useAddSignals = (projectId: string) => useRiskMutation(projectId, (body: AddSignalsInput) => apiClient.risks.addSignals(projectId, body));
+export const useDismissSignal = (projectId: string) => useRiskMutation(projectId, (body: DismissSignalInput) => apiClient.risks.dismiss(projectId, body));
+export const useUpdateRisk = (projectId: string) => useRiskMutation(projectId, ({ id, body }: { id: string; body: RiskPatch }) => apiClient.risks.update(id, body), true);
+export const useRemoveRisk = (projectId: string) => useRiskMutation(projectId, (id: string) => apiClient.risks.remove(id));
+export const useReviewRisks = (projectId: string) => useRiskMutation(projectId, (ids: string[]) => apiClient.risks.review(ids));
+export const useCreateRiskAction = (projectId: string) =>
+  useRiskMutation(projectId, ({ riskId, body }: { riskId: string; body: RiskActionInput }) => apiClient.risks.createAction(riskId, body), true);
+export const useUpdateRiskAction = (projectId: string) =>
+  useRiskMutation(projectId, ({ id, body }: { id: string; body: RiskActionPatch }) => apiClient.risks.updateAction(id, body), true);
+export const useRemoveRiskAction = (projectId: string) => useRiskMutation(projectId, (id: string) => apiClient.risks.removeAction(id));
+/** Creates the backlog item (refetches the backlog and the plan with the rest of the project). */
+export const useActionToBacklog = (projectId: string) =>
+  useRiskMutation(projectId, ({ id, body }: { id: string; body: ActionToBacklogInput }) => apiClient.risks.toBacklog(id, body), true);
+export const useRiskBaseline = (projectId: string) => useRiskMutation(projectId, () => apiClient.risks.baseline(projectId));
+
+/** The client document as HTML, for the sandboxed preview (not stored). */
+export const useRiskPreview = (projectId: string, query: { lang: Language; mode: RiskDocMode; date: string | null }, enabled = true) =>
+  useQuery({
+    queryKey: qk.riskPreview(projectId, query.lang, query.mode, query.date),
+    queryFn: () => apiClient.risks.preview(projectId, query),
+    enabled,
+    placeholderData: (previous) => previous,
+  });
+
+/** Generates the client document: writes its snapshot and returns the PDF to download. */
+export const useRiskPdf = (projectId: string) => useRiskMutation(projectId, (body: RiskPdfInput) => apiClient.risks.generatePdf(projectId, body));
+
+/** A kickoff or COPIL document generated before, printed again from its snapshot. */
+export const useRiskSnapshotPdf = () => useMutation({ mutationFn: (snapshotId: string) => apiClient.risks.snapshotPdf(snapshotId) });

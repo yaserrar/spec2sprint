@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { DocumentDownload, TickCircle, TickSquare, Warning2 } from 'iconsax-react';
 import { toast } from 'sonner';
 import { StepHeader } from '~/components/project/step-header';
+import { stepLabel } from '~/constants/steps';
 import { TypePill } from '~/components/requirements/type-pill';
 import { EmptyState } from '~/components/shared/empty-state';
 import { Button } from '~/components/ui/button';
@@ -34,7 +35,7 @@ const STATUS: Record<CoverageStatus, { label: string; tone: string }> = {
 };
 
 /**
- * Step 6 (spec §3.6): every requirement covered by an item, or left out on
+ * Step 7 (spec §3.6): every requirement covered by an item, or left out on
  * purpose with a reason. The CSV is the proof to send the client.
  */
 export function CoverageView({ projectId }: { projectId: string }) {
@@ -47,7 +48,7 @@ export function CoverageView({ projectId }: { projectId: string }) {
   if (!data.spec) {
     return (
       <>
-        <StepHeader step="Step 6 · Coverage" title="Coverage" />
+        <StepHeader step={stepLabel('coverage')} title="Coverage" />
         <EmptyState icon={TickSquare} title="No reviewed spec yet" description="Coverage checks the reviewed requirements against the backlog." action={<Button asChild><Link href={`/projects/${projectId}/requirements`}>Requirements</Link></Button>} />
       </>
     );
@@ -62,7 +63,7 @@ export function CoverageView({ projectId }: { projectId: string }) {
   return (
     <div className="flex flex-col gap-5">
       <StepHeader
-        step="Step 6 · Coverage"
+        step={stepLabel('coverage')}
         title="Coverage"
         description="Every requirement of the spec is planned, or left out on purpose. Export the matrix to show the client the whole spec is covered."
         actions={

@@ -61,7 +61,7 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
                   <span className="truncate text-[13px] text-muted-foreground">{step.hint}</span>
                 </span>
                 <span className={cn('shrink-0 text-xs', state === 'ready' ? 'text-brand-muted' : state === 'attention' ? 'text-warning-muted' : 'text-subtle-foreground')}>
-                  {state === 'done' ? 'Done' : state === 'ready' ? 'Next' : state === 'attention' ? 'Needs you' : 'Later'}
+                  {state === 'done' ? 'Done' : state === 'ready' ? (step.optional ? 'Optional' : 'Next') : state === 'attention' ? 'Needs you' : 'Later'}
                 </span>
                 <ArrowRight2 className="size-4 shrink-0 text-subtle-foreground" />
               </Link>

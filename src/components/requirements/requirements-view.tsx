@@ -7,6 +7,7 @@ import { Add, ArrowRight2, ClipboardText, Layer, SearchNormal1, TickCircle } fro
 import { toast } from 'sonner';
 import { JobProgress } from '~/components/project/job-progress';
 import { StepHeader } from '~/components/project/step-header';
+import { stepLabel } from '~/constants/steps';
 import { confirm } from '~/components/shared/confirm-dialog';
 import { EmptyState } from '~/components/shared/empty-state';
 import { Highlight } from '~/components/shared/highlight';
@@ -60,7 +61,7 @@ export function RequirementsView({ projectId }: { projectId: string }) {
   if (!version) {
     return (
       <>
-        <StepHeader step="Step 2 · Requirements" title="Requirements" />
+        <StepHeader step={stepLabel('requirements')} title="Requirements" />
         <EmptyState
           icon={ClipboardText}
           title="No spec yet"
@@ -89,7 +90,7 @@ export function RequirementsView({ projectId }: { projectId: string }) {
   return (
     <div className="flex flex-col">
       <StepHeader
-        step="Step 2 · Requirements"
+        step={stepLabel('requirements')}
         title={reviewing ? 'Check what Claude found' : 'Requirements'}
         description={
           reviewing

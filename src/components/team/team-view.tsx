@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Add, ArrowDown2, ArrowRight2, CloseCircle } from 'iconsax-react';
 import { toast } from 'sonner';
 import { StepHeader } from '~/components/project/step-header';
+import { stepLabel } from '~/constants/steps';
 import { DatePicker } from '~/components/shared/date-picker';
 import { MultiDatePicker } from '~/components/shared/multi-date-picker';
 import { FormError } from '~/components/forms/form-field';
@@ -66,7 +67,7 @@ function initial(team: TeamDto): Draft {
   };
 }
 
-/** Step 4 (spec §3.3): who builds it, at what pace, on which calendar. */
+/** Step 5 (spec §3.3): who builds it, at what pace, on which calendar. */
 export function TeamView({ projectId }: { projectId: string }) {
   const team = useTeam(projectId);
   if (!team.data) return <Skeleton className="h-96 rounded-2xl" />;
@@ -129,7 +130,7 @@ function TeamForm({ projectId, team }: { projectId: string; team: TeamDto }) {
   return (
     <form onSubmit={submit} noValidate className="flex flex-col">
       <StepHeader
-        step="Step 4 · Team"
+        step={stepLabel('team')}
         title="Team and capacity"
         description="Who builds it, how many points each person delivers per sprint, and the calendar. The planner fills the sprints from this."
         actions={

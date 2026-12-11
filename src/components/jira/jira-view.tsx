@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { SecretInput } from '~/components/forms/secret-input';
 import { JobProgress } from '~/components/project/job-progress';
 import { StepHeader } from '~/components/project/step-header';
+import { stepLabel } from '~/constants/steps';
 import { ConfirmButton } from '~/components/shared/confirm-button';
 import { RelativeTime } from '~/components/shared/relative-time';
 import { Button } from '~/components/ui/button';
@@ -23,7 +24,7 @@ const TOKEN_URL = 'https://id.atlassian.com/manage-profile/security/api-tokens';
 const FREE_JIRA_URL = 'https://www.atlassian.com/software/jira/free';
 
 /**
- * Step 7 (spec §3.7): connect a Jira site, choose the project and board,
+ * Step 9 (spec §3.7): connect a Jira site, choose the project and board,
  * preview, dry run, push. Pushing again updates what changed: nothing is
  * created twice, nothing is deleted.
  */
@@ -36,7 +37,7 @@ export function JiraView({ projectId }: { projectId: string }) {
   return (
     <div className="flex flex-col gap-5">
       <StepHeader
-        step="Step 7 · Jira"
+        step={stepLabel('jira')}
         title="Push to Jira"
         description="Epics, stories and tasks with their acceptance criteria and points, then the sprints of the plan. Pushing again updates what changed: nothing is created twice, nothing is deleted."
       />
