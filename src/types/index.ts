@@ -1,8 +1,10 @@
-import type { ItemType, Priority, RequirementType } from '~/lib/ai-schemas';
+import type { ActionKind, ItemType, Priority, RequirementType, RiskCategory, RiskStrategy, TestKind, TestLevel, TestMode } from '~/lib/ai-schemas';
 import type { Coverage } from '~/lib/coverage';
 import type { Plan, PlanError } from '~/lib/planner/planner';
 import type { WhatIf } from '~/lib/planner/what-if';
 import type { ChangeKind, WordPart } from '~/lib/spec-diff';
+import type { RiskDocMode, RiskLevel, RiskScore, RiskSource, RiskStatus, SnapshotKind } from '~/schemas/risks';
+import type { Language, TestPriority, TestResult, TestSource, TestStatus } from '~/schemas/tests';
 
 /** JSON dates (ISO 8601 strings). */
 export type ISODate = string;
@@ -22,8 +24,8 @@ export type ProjectDto = {
   activeSpec: SpecVersionDto | null;
   latestSpec: SpecVersionDto | null;
   stats: { requirements: number; items: number; points: number; sprints: number | null; endDate: string | null };
-  /** Where the project stands in the flow, for the step navigation. */
-  steps: Record<'spec' | 'requirements' | 'backlog' | 'team' | 'plan' | 'coverage' | 'jira' | 'reports' | 'changes', StepState>;
+  /** Where the project stands in the flow, for the step navigation (`tests` and `risks`: test-plan spec §3.9). */
+  steps: Record<'spec' | 'requirements' | 'backlog' | 'tests' | 'team' | 'plan' | 'coverage' | 'risks' | 'jira' | 'reports' | 'changes', StepState>;
 };
 
 export type SpecStatus = 'UPLOADED' | 'EXTRACTING' | 'REVIEW' | 'REVIEWED' | 'FAILED';
@@ -98,6 +100,8 @@ export type ItemDto = {
   unresolvedDeps: string[];
   needsReview: boolean;
   reviewNote: string | null;
+  /** Its test cases (test-plan spec §4.2): the item sheet's "Tests" line and the backlog's "no test case" filter. */
+  tests: { total: number; reviewed: number };
 };
 
 export type EpicDto = {
@@ -154,9 +158,45 @@ export type PlanDto =
 
 export type CoverageDto = {
   coverage: Coverage;
+  /** Test design and execution per requirement (test-plan spec §3.3); null before the project has a test case. */
+  traceability: Traceability | null;
   requirements: RequirementDto[];
-  items: Record<string, { id: string; title: string; isTemplate: boolean; epic: string }>;
+  /** `riskCode`: the item was created from a mitigation action of this risk (not an orphan). */
+  items: Record<string, { id: string; title: string; isTemplate: boolean; epic: string; riskCode: string | null }>;
   spec: SpecVersionDto | null;
+};
+
+/** Test design per requirement (test-plan spec §3.3): written is about design, the result counts about execution. */
+export type TestDesign = 'WRITTEN' | 'PARTIAL' | 'NONE' | 'N/A';
+
+export type TraceabilityRow = {
+  requirementId: string;
+  design: TestDesign;
+  /** The reviewed cases that count for it. */
+  caseIds: string[];
+  passed: number;
+  failed: number;
+  blocked: number;
+  notRun: number;
+};
+
+export type Traceability = {
+  rows: TraceabilityRow[];
+  /** Per active item: the 0-based indexes of its criteria with no reviewed case. */
+  items: Record<string, { uncoveredCriteria: number[] }>;
+  counts: {
+    /** Requirements by design status (the "Cases written" tile: written / covered). */
+    written: number;
+    partial: number;
+    none: number;
+    covered: number;
+    /** Reviewed cases of active items, and how many were run and passed (the "Run / passed" tile). */
+    reviewedCases: number;
+    runCases: number;
+    passedCases: number;
+    /** Active, non-template items with criteria and no reviewed case ("Planned, no test case"). */
+    itemsWithoutCase: number;
+  };
 };
 
 export type ChangeRowDto = {
@@ -273,6 +313,8 @@ export type JiraConnectionDto = {
   storyPointsFieldId: string | null;
   mapped: { epics: number; items: number; sprints: number };
   lastPush: JiraPushReport | null;
+  /** Add the "Test cases" section to item descriptions (test-plan spec §7.1). */
+  pushTestCases: boolean;
 };
 
 export type JiraDto = { connection: JiraConnectionDto | null };
@@ -285,6 +327,8 @@ export type JiraPreviewDto = {
   uncovered: { code: string; title: string }[];
   /** Why the plan's sprints can't be pushed (no team, invalid plan…), else null. */
   planIssue: string | null;
+  /** Active items with no reviewed test case: an info line, not a blocker (test-plan spec §7.1). */
+  withoutTests: number;
   actions: { localType: JiraLocalType; localId: string; title: string; kind: JiraActionKind; jiraKey: string | null; reason: string | null }[];
 };
 
@@ -338,8 +382,238 @@ export type SprintReportDto = {
   notes: string;
   knownIssues: string;
   summary: { headline: string; summary: string; highlights: string[] } | null;
+  /** The risk page (test-plan spec §3.8): null = automatic, true / false = forced. */
+  includeRisks: boolean | null;
   items: { id: string; title: string; epic: string; type: 'STORY' | 'TASK'; points: number; jiraKey: string | null; done: boolean }[];
   saved: boolean;
   generatedAt: ISODate | null;
   updatedAt: ISODate | null;
+};
+
+// ─── Test plan (test-plan spec §3.1–3.5, §4.2) ──────────────────────────────
+
+export type TestCaseDto = {
+  id: string;
+  itemId: string;
+  code: string;
+  title: string;
+  kind: TestKind;
+  level: TestLevel;
+  mode: TestMode;
+  priority: TestPriority;
+  /** 0-based index of the item's acceptance criterion; null = the whole item. */
+  criterionIndex: number | null;
+  criterionText: string;
+  requirementCodes: string[];
+  preconditions: string;
+  steps: string[];
+  expected: string;
+  testData: string;
+  status: TestStatus;
+  source: TestSource;
+  /** When its sheet was first opened ("read"). */
+  seenAt: ISODate | null;
+  needsReview: boolean;
+  reviewNote: string | null;
+  result: TestResult;
+  resultNote: string | null;
+  defectKey: string | null;
+  /** The sprint (0-based) it was run in. */
+  resultSprint: number | null;
+  resultAt: ISODate | null;
+  position: number;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+};
+
+/** The project's Definition of Done; `isDefault` while the project never edited it. */
+export type DodDto = { criteria: { id: string; text: string }[]; isDefault: boolean };
+
+/** Recette exit criteria (test-plan spec §3.2). */
+export type ExitKey = 'HIGH_RUN' | 'NO_HIGH_FAILED' | 'BLOCKED_MAX' | 'MUST_WRITTEN';
+export type ExitCriterionDto = { key: ExitKey; met: boolean; count: number };
+
+export type TestPlanItemDto = {
+  id: string;
+  title: string;
+  type: ItemType;
+  priority: Priority;
+  role: string;
+  isTemplate: boolean;
+  /** Created from a mitigation action of this risk. */
+  riskCode: string | null;
+  status: 'ACTIVE' | 'DESCOPED';
+  jiraKey: string | null;
+  /** Its sprint in the current plan. */
+  sprintIndex: number | null;
+  acceptanceCriteria: string[];
+  /** The requirement codes it covers (what its non-functional cases may cite). */
+  requirementCodes: string[];
+  /** 0-based indexes of its criteria with no case. */
+  uncoveredCriteria: number[];
+  cases: TestCaseDto[];
+};
+
+export type TestPlanDto = {
+  epics: { id: string; title: string; read: { seen: number; total: number }; items: TestPlanItemDto[] }[];
+  /** Active items with no acceptance criterion: left out of drafting. */
+  noCriteria: { id: string; title: string }[];
+  dod: DodDto;
+  /** The exit criteria of each sprint of the current plan, by sprint index. */
+  exit: Record<number, ExitCriterionDto[]>;
+  /** Over the cases of active items (the page's tiles). */
+  counts: {
+    cases: number;
+    reviewed: number;
+    seen: number;
+    needsReview: number;
+    itemsWithoutCase: number;
+    criteriaWithoutCase: number;
+    run: number;
+    passed: number;
+    failed: number;
+    blocked: number;
+  };
+  /** The current plan's sprints, for the Results view. */
+  sprints: { index: number; name: string; start: string; end: string; state: SprintState }[];
+};
+
+// ─── Risk map (test-plan spec §3.6–3.8, §4.2) ───────────────────────────────
+
+export type RiskActionDto = {
+  id: string;
+  riskId: string;
+  text: string;
+  kind: ActionKind;
+  /** yyyy-mm-dd. */
+  dueDate: string | null;
+  done: boolean;
+  /** The backlog item made from it, with its sprint in the current plan. */
+  item: { id: string; title: string; status: 'ACTIVE' | 'DESCOPED'; sprintIndex: number | null } | null;
+  position: number;
+};
+
+export type RiskDto = {
+  id: string;
+  code: string;
+  source: RiskSource;
+  signalKey: string | null;
+  category: RiskCategory;
+  title: string;
+  cause: string;
+  consequence: string;
+  evidence: string;
+  probability: RiskScore;
+  impact: RiskScore;
+  /** P × I, 1 to 16: for sorting. */
+  criticality: number;
+  level: RiskLevel;
+  userScored: boolean;
+  residualProbability: RiskScore | null;
+  residualImpact: RiskScore | null;
+  residualLevel: RiskLevel | null;
+  strategy: RiskStrategy;
+  contingency: string;
+  /** A team role, `project-lead` or `client`. */
+  owner: string;
+  ownerName: string;
+  indicator: string;
+  status: RiskStatus;
+  clientVisible: boolean;
+  relatedCodes: string[];
+  /** Dangling ids (removed items) are dropped. */
+  relatedItemIds: string[];
+  reviewedAt: ISODate | null;
+  needsReview: boolean;
+  reviewNote: string | null;
+  position: number;
+  /** Test cases of its related and mitigation items. */
+  coveringCases: number;
+  actions: RiskActionDto[];
+  createdAt: ISODate;
+  updatedAt: ISODate;
+};
+
+/** How a computed signal stands against the register (test-plan spec §3.7). */
+export type SignalState = 'NEW' | 'TRACKED' | 'GONE' | 'RETURNED' | 'DISMISSED';
+
+export type RiskSignalDto = {
+  /** Stable: `DEADLINE`, `BUS_FACTOR:backend`… */
+  key: string;
+  state: SignalState;
+  /** What code finds now; null when the condition is gone (GONE). */
+  finding: {
+    category: RiskCategory;
+    title: string;
+    cause: string;
+    consequence: string;
+    evidence: string;
+    probability: RiskScore;
+    impact: RiskScore;
+    level: RiskLevel;
+    owner: string;
+    strategy: RiskStrategy;
+    clientVisible: boolean;
+    action: { kind: ActionKind; text: string } | null;
+  } | null;
+  /** The register's risk with this key (TRACKED, GONE, RETURNED). */
+  risk: { id: string; code: string; title: string; status: RiskStatus } | null;
+  /** TRACKED: code scores it differently and the user never scored it by hand. */
+  suggestion: { probability: RiskScore; impact: RiskScore } | null;
+};
+
+/** One cell of the 4 × 4 heat map; codes ordered by score, then code. */
+export type HeatCell = { probability: RiskScore; impact: RiskScore; level: RiskLevel; codes: string[] };
+
+/** A risk's move since a snapshot. */
+export type RiskTrend = 'NEW' | 'UP' | 'DOWN' | 'STABLE' | 'CLOSED' | 'OCCURRED';
+
+/** One risk as a snapshot stores it (`RiskSnapshot.risksJson`, test-plan spec §3.8): what trends are computed from. */
+export type SnapshotRisk = {
+  code: string;
+  title: string;
+  category: RiskCategory;
+  probability: RiskScore;
+  impact: RiskScore;
+  residualProbability: RiskScore | null;
+  residualImpact: RiskScore | null;
+  status: RiskStatus;
+  owner: string;
+  ownerName: string;
+  clientVisible: boolean;
+  reviewedAt: ISODate | null;
+  actions: { text: string; kind: ActionKind; dueDate: string | null; done: boolean }[];
+};
+
+export type RiskSnapshotDto = {
+  id: string;
+  kind: SnapshotKind;
+  /** KICKOFF · SPRINT:3 · COPIL:2027-01-12 */
+  key: string;
+  sprintIndex: number | null;
+  /** yyyy-mm-dd. */
+  date: string;
+  label: string;
+  takenAt: ISODate;
+  /** The frozen client document (KICKOFF, COPIL), printed again on demand. */
+  document: { language: Language; mode: RiskDocMode } | null;
+};
+
+export type RiskMapDto = {
+  /** Sorted by criticality, then impact, then code. */
+  risks: RiskDto[];
+  signals: RiskSignalDto[];
+  /** Signal keys the user chose to ignore. */
+  dismissed: string[];
+  /** Rules that couldn't run, and why ("Plan not computed: schedule risks not checked"). */
+  inputs: { key: string; message: string }[];
+  /** Open and mitigating risks only. */
+  heatMap: { current: HeatCell[]; residual: HeatCell[] };
+  levelCounts: Record<RiskLevel, number>;
+  /** Every snapshot in date order, with its figures for the evolution chart. */
+  snapshots: (RiskSnapshotDto & { levelCounts: Record<RiskLevel, number>; occurred: number; moves: { new: number; closed: number; up: number; down: number } | null })[];
+  /** Each risk's move against the latest snapshot, by risk code. */
+  trend: Record<string, RiskTrend>;
+  /** The kickoff and COPIL documents generated so far. */
+  documents: RiskSnapshotDto[];
 };

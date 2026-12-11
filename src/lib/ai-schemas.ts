@@ -81,3 +81,69 @@ export type Estimate = z.infer<typeof estimateSchema>;
 /** The client-facing words of a sprint report: drafted by Claude, edited by hand. */
 export const sprintSummarySchema = z.object({ headline: z.string(), summary: z.string(), highlights: z.array(z.string()) });
 export type SprintSummary = z.infer<typeof sprintSummarySchema>;
+
+// ─── Test plan and risks (test-plan spec §6.1) ──────────────────────────────
+
+/** Main path, boundary values, error handling, who must not be able to, a performance / security / accessibility check. */
+export const TEST_KINDS = ['MAIN', 'EDGE', 'ERROR', 'PERMISSION', 'NON_FUNCTIONAL'] as const;
+export const testKindSchema = z.enum(TEST_KINDS);
+export type TestKind = z.infer<typeof testKindSchema>;
+
+export const TEST_KIND_LABEL: Record<TestKind, string> = {
+  MAIN: 'Main path',
+  EDGE: 'Edge case',
+  ERROR: 'Error case',
+  PERMISSION: 'Permissions',
+  NON_FUNCTIONAL: 'Non-functional',
+};
+
+/** Where a case runs (the test pyramid). */
+export const TEST_LEVELS = ['UNIT', 'API', 'E2E'] as const;
+export const testLevelSchema = z.enum(TEST_LEVELS);
+export type TestLevel = z.infer<typeof testLevelSchema>;
+
+export const TEST_LEVEL_LABEL: Record<TestLevel, string> = { UNIT: 'Unit', API: 'API', E2E: 'End to end' };
+
+/** How a case runs. UNIT is always AUTOMATED; MANUAL cases form the cahier de recette. */
+export const TEST_MODES = ['AUTOMATED', 'MANUAL'] as const;
+export const testModeSchema = z.enum(TEST_MODES);
+export type TestMode = z.infer<typeof testModeSchema>;
+
+export const TEST_MODE_LABEL: Record<TestMode, string> = { AUTOMATED: 'Automated', MANUAL: 'Manual' };
+
+export const RISK_CATEGORIES = ['SCOPE', 'SCHEDULE', 'TEAM', 'TECHNICAL', 'INTEGRATION', 'SECURITY', 'REGULATORY', 'PERFORMANCE', 'CLIENT', 'QUALITY', 'OPERATIONS'] as const;
+export const riskCategorySchema = z.enum(RISK_CATEGORIES);
+export type RiskCategory = z.infer<typeof riskCategorySchema>;
+
+export const RISK_CATEGORY_LABEL: Record<RiskCategory, string> = {
+  SCOPE: 'Scope',
+  SCHEDULE: 'Schedule',
+  TEAM: 'Team',
+  TECHNICAL: 'Technical',
+  INTEGRATION: 'Integrations',
+  SECURITY: 'Security',
+  REGULATORY: 'Regulatory & data',
+  PERFORMANCE: 'Performance',
+  CLIENT: 'Client dependencies',
+  QUALITY: 'Quality',
+  OPERATIONS: 'Hosting & operations',
+};
+
+export const RISK_STRATEGIES = ['AVOID', 'REDUCE', 'TRANSFER', 'ACCEPT'] as const;
+export const riskStrategySchema = z.enum(RISK_STRATEGIES);
+export type RiskStrategy = z.infer<typeof riskStrategySchema>;
+
+export const RISK_STRATEGY_LABEL: Record<RiskStrategy, string> = { AVOID: 'Avoid', REDUCE: 'Reduce', TRANSFER: 'Transfer', ACCEPT: 'Accept' };
+
+/** Mitigation actions. SPIKE, BUFFER and TASK can become backlog items; DECISION and CONTRACT are for the COPIL and the contract. */
+export const ACTION_KINDS = ['SPIKE', 'BUFFER', 'TASK', 'DECISION', 'CONTRACT'] as const;
+export const actionKindSchema = z.enum(ACTION_KINDS);
+export type ActionKind = z.infer<typeof actionKindSchema>;
+
+export const ACTION_KIND_LABEL: Record<ActionKind, string> = {
+  SPIKE: 'Spike',
+  BUFFER: 'Schedule buffer',
+  TASK: 'Task',
+  DECISION: 'Decision needed',
+  CONTRACT: 'Contract change',
+};

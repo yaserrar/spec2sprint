@@ -39,3 +39,7 @@ export const splitItemBody = z.object({
   parts: z.array(z.object({ title: z.string().trim().min(1).max(200), points: pointsSchema })).min(2).max(6),
 });
 export const pinItemBody = z.object({ sprint: z.number().int().min(0).max(399).nullable() });
+
+/** Regenerating deletes reviewed work: without confirmLoss the API answers 409 CONFIRMATION_REQUIRED with the counts (test-plan spec §3.1). */
+export const generateBacklogBody = z.object({ confirmLoss: z.boolean().default(false) });
+export type GenerateBacklogInput = z.input<typeof generateBacklogBody>;

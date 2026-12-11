@@ -36,6 +36,8 @@ export const reportBody = z.object({
       highlights: z.array(z.string().trim().max(200)).max(8),
     })
     .nullable(),
+  /** The risk page (test-plan spec §3.8): null = automatic, true / false = forced. Left out = unchanged. */
+  includeRisks: z.boolean().nullable().optional(),
 });
 export type ReportInput = z.input<typeof reportBody>;
 

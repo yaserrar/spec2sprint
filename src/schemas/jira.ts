@@ -24,3 +24,10 @@ export const jiraPushBody = z.object({
   only: z.array(z.string().max(80)).max(500).default([]),
 });
 export type JiraPushInput = z.input<typeof jiraPushBody>;
+
+/** Options of the push (test-plan spec §7.1). */
+export const jiraOptionsBody = z.object({
+  /** Add the "Test cases" section (reviewed cases) to item descriptions. */
+  pushTestCases: z.boolean(),
+});
+export type JiraOptionsInput = z.input<typeof jiraOptionsBody>;
