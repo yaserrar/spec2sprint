@@ -57,6 +57,30 @@ describe('report pages', () => {
     expect(safeUrl('ftp://nope')).toBeNull();
   });
 
+  // test-plan spec §4: the page frame moved to frame.ts; these files must stay byte-identical.
+  it('renders byte-identical HTML (golden files)', async () => {
+    await expect(renderReportHtml(data(), assets)).toMatchFileSnapshot('./__snapshots__/report-basic.golden.html');
+    const full = data({
+      language: 'en',
+      project: { name: 'Atlas Clinic', client: null, accent: '#e4572e' },
+      sprint: { number: 2, total: 6, name: '', goal: '', start: '2026-12-14', end: '2026-12-25' },
+      summary: null,
+      delivered: [item('Booking', 1, { codes: ['F-10', 'F-11', 'F-12', 'F-13', 'F-14', 'F-15'], jiraKey: 'SCRUM-31' }), item('Booking', 2, { type: 'TASK', description: '' }), item('Payments', 1, { codes: [] })],
+      carried: [item('Payments', 2)],
+      next: { number: 3, name: 'Payments', goal: 'Patients pay online.', start: '2026-12-28', end: '2027-01-08', items: Array.from({ length: 11 }, (_, i) => item('Payments', i + 3)) },
+      access: {
+        demoUrl: 'https://loom.com/share/demo',
+        stagingUrl: 'https://staging.atlas.dev/',
+        accounts: [{ label: 'Doctor', login: 'doc@atlas.dev', password: 'S3cret!', note: 'Full rights' }],
+        links: [{ label: '', url: 'https://docs.atlas.dev' }],
+      },
+      notes: 'First paragraph.\n\nSecond <b>paragraph</b>.',
+      knownIssues: 'Slow search on big agendas.',
+      source: 'jira',
+    });
+    await expect(renderReportHtml(full, { ...assets, logo: 'data:image/png;base64,AAAA', qr: { demo: '<svg id="d"></svg>', staging: '<svg id="s"></svg>' } })).toMatchFileSnapshot('./__snapshots__/report-full.golden.html');
+  });
+
   it('uses the project name when there is no logo, and the language for labels and dates', () => {
     expect(renderReportHtml(data(), assets)).toContain('class="monogram">A<');
     expect(renderReportHtml(data({ language: 'en' }), assets)).toContain('WHAT WAS DELIVERED');

@@ -1,66 +1,31 @@
+import { brand, esc, frameDocument, framePage, frameStyles, pad, paragraphs, safeUrl, type FrameFonts } from './frame';
 import { formatDay, LABELS, paginateDelivered, type DeliveredGroup, type Labels, type ReportData, type ReportItem } from './report-data';
+
+export { esc, safeUrl } from './frame';
 
 /**
  * The sprint report as one HTML document of fixed landscape A4 pages
- * (297 × 210 mm), dark, in the project's colours. Chrome prints it to PDF
- * as is; the app shows the same document as the preview. Every text from
- * the user or the backlog is escaped; links keep to http(s).
+ * (297 × 210 mm), dark, in the project's colours, on the shared page frame
+ * (`frame.ts`). Chrome prints it to PDF as is; the app shows the same
+ * document as the preview. Every text from the user or the backlog is
+ * escaped; links keep to http(s).
  */
 export type ReportAssets = {
-  /** Base64 woff2 files. */
-  fonts: { inter400: string; inter500: string; inter600: string; inter700: string; mono400: string; mono500: string };
+  fonts: FrameFonts;
   /** The project's logo as a data URL, or null for its name. */
   logo: string | null;
   /** QR codes as inline SVG (made by the server from the links). */
   qr: { demo: string | null; staging: string | null };
 };
 
-export const esc = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-
-/** Only http(s) links are kept. */
-export const safeUrl = (value: string | null | undefined): string | null => {
-  if (!value) return null;
-  try {
-    const url = new URL(value.trim());
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null;
-  } catch {
-    return null;
-  }
-};
-
 const shortUrl = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
-const paragraphs = (text: string) =>
-  text
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`)
-    .join('');
-const pad = (n: number) => String(n).padStart(2, '0');
-
-function brand(data: ReportData, assets: ReportAssets, size: 'lg' | 'sm') {
-  if (assets.logo) return `<img class="logo logo-${size}" src="${assets.logo}" alt="${esc(data.project.name)}">`;
-  const initial = esc(data.project.name.trim().charAt(0).toUpperCase() || '·');
-  return `<span class="wordmark wordmark-${size}"><span class="monogram">${initial}</span>${esc(data.project.name)}</span>`;
-}
-
-function page(data: ReportData, assets: ReportAssets, L: Labels, body: string, n: number, total: number, extraClass = '') {
-  return `<section class="page ${extraClass}">
-  <div class="glow"></div>
-  ${body}
-  <footer class="footer">
-    <div class="footer-left">${brand(data, assets, 'sm')}<span class="sep"></span><span>${esc(L.report)} · ${esc(L.sprint)} ${data.sprint.number}</span></div>
-    <div class="footer-right mono">${pad(n)} / ${pad(total)}</div>
-  </footer>
-</section>`;
-}
 
 function cover(data: ReportData, assets: ReportAssets, L: Labels) {
   const { sprint, stats } = data;
   const progress = stats.projectPoints ? Math.round((stats.projectDonePoints / stats.projectPoints) * 100) : 0;
   const kpi = (value: string, label: string, extra = '') => `<div class="kpi"><div class="kpi-value">${value}</div><div class="kpi-label">${esc(label)}</div>${extra}</div>`;
   return `<header class="cover-top">
-    ${brand(data, assets, 'lg')}
+    ${brand({ projectName: data.project.name, logo: assets.logo }, 'lg')}
     <span class="pill mono">${esc(L.report.toUpperCase())}</span>
   </header>
   <div class="cover-main">
@@ -234,74 +199,14 @@ export function renderReportHtml(data: ReportData, assets: ReportAssets): string
     ...(access ? [{ html: accessPage(data, assets, L) }] : []),
     { html: nextPage(data, L) },
   ];
-  const pages = bodies.map((b, i) => page(data, assets, L, b.html, i + 1, bodies.length, b.cls)).join('\n');
-  return `<!doctype html>
-<html lang="${data.language}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=1123">
-<title>${esc(`${data.project.name} · ${L.report} ${data.sprint.number}`)}</title>
-<style>${styles(data.project.accent, assets)}</style>
-</head>
-<body>
-${pages}
-</body>
-</html>`;
+  const frame = { projectName: data.project.name, accent: data.project.accent, logo: assets.logo, footerLabel: `${L.report} · ${L.sprint} ${data.sprint.number}` };
+  const pages = bodies.map((b, i) => framePage(frame, b.html, i + 1, bodies.length, b.cls)).join('\n');
+  return frameDocument({ language: data.language, title: `${data.project.name} · ${L.report} ${data.sprint.number}`, styles: styles(data.project.accent, assets), pages });
 }
 
+/** The frame's styles, then the report's own. */
 function styles(accent: string, assets: ReportAssets) {
-  const font = (family: string, weight: number, data: string) => `@font-face{font-family:'${family}';font-weight:${weight};font-style:normal;src:url(data:font/woff2;base64,${data}) format('woff2');}`;
-  return `
-${font('Inter', 400, assets.fonts.inter400)}${font('Inter', 500, assets.fonts.inter500)}${font('Inter', 600, assets.fonts.inter600)}${font('Inter', 700, assets.fonts.inter700)}
-${font('Geist Mono', 400, assets.fonts.mono400)}${font('Geist Mono', 500, assets.fonts.mono500)}
-@page { size: 297mm 210mm; margin: 0; }
-:root {
-  --accent: ${accent};
-  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
-  --accent-line: color-mix(in srgb, var(--accent) 45%, transparent);
-  --accent-text: color-mix(in srgb, var(--accent) 55%, white);
-  --bg: #08090b; --panel: #111215; --panel-2: #16171b; --line: rgba(255,255,255,0.08);
-  --text: #f4f4f5; --muted: #a1a1aa; --subtle: #6b6b74; --warn: #f5b84b;
-}
-* { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; background: var(--bg); }
-body { font-family: 'Inter', system-ui, sans-serif; color: var(--text); -webkit-print-color-adjust: exact; print-color-adjust: exact; font-size: 10pt; line-height: 1.45; }
-.mono { font-family: 'Geist Mono', ui-monospace, monospace; }
-.dim { color: var(--subtle); }
-.muted { color: var(--muted); }
-.small { font-size: 8.5pt; }
-p { margin: 0 0 3mm; }
-a { color: inherit; text-decoration: none; }
-.page { position: relative; width: 297mm; height: 210mm; overflow: hidden; padding: 15mm 18mm 20mm; background: var(--bg); break-after: page; display: flex; flex-direction: column; }
-.page:last-child { break-after: auto; }
-.glow { position: absolute; inset: 0; pointer-events: none;
-  background:
-    radial-gradient(70% 60% at 100% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
-    linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px) 0 0 / 12mm 12mm,
-    linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px) 0 0 / 12mm 12mm;
-  mask-image: linear-gradient(180deg, #000 0%, transparent 75%); }
-.cover .glow { background:
-    radial-gradient(60% 75% at 92% 8%, color-mix(in srgb, var(--accent) 34%, transparent), transparent 70%),
-    radial-gradient(40% 50% at 0% 100%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
-    linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px) 0 0 / 12mm 12mm,
-    linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px) 0 0 / 12mm 12mm; mask-image: none; }
-.page > *:not(.glow) { position: relative; }
-.footer { position: absolute !important; left: 18mm; right: 18mm; bottom: 8mm; display: flex; justify-content: space-between; align-items: center; color: var(--subtle); font-size: 8pt; border-top: 1px solid var(--line); padding-top: 3mm; }
-.footer-left { display: flex; align-items: center; gap: 3mm; }
-.sep { width: 1px; height: 3mm; background: var(--line); display: inline-block; }
-.logo-lg { max-height: 13mm; max-width: 60mm; object-fit: contain; }
-.logo-sm { max-height: 4.5mm; max-width: 22mm; object-fit: contain; opacity: 0.85; }
-.wordmark { display: inline-flex; align-items: center; gap: 2.5mm; font-weight: 600; letter-spacing: -0.01em; }
-.wordmark-lg { font-size: 16pt; }
-.wordmark-sm { font-size: 8pt; gap: 1.5mm; color: var(--muted); }
-.monogram { display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 0.4em; background: var(--accent); color: #fff; font-weight: 700; font-size: 0.9em; }
-.wordmark-sm .monogram { border-radius: 0.3em; }
-.pill { font-size: 7.5pt; letter-spacing: 0.18em; padding: 1.6mm 3.2mm; border: 1px solid var(--accent-line); border-radius: 99px; color: var(--accent-text); background: var(--accent-soft); }
-.eyebrow { font-size: 8pt; letter-spacing: 0.18em; color: var(--accent-text); }
-h1 { font-size: 38pt; line-height: 1.05; letter-spacing: -0.03em; margin: 4mm 0 4mm; font-weight: 700; max-width: 150mm; }
-h2 { font-size: 22pt; line-height: 1.15; letter-spacing: -0.02em; margin: 2.5mm 0 0; font-weight: 600; max-width: 230mm; }
-.h2-small { font-size: 15pt; }
-.cover-top { display: flex; justify-content: space-between; align-items: center; }
+  return `${frameStyles(accent, assets.fonts)}.cover-top { display: flex; justify-content: space-between; align-items: center; }
 .cover-main { flex: 1; display: grid; grid-template-columns: 1.3fr 1fr; gap: 14mm; align-items: center; }
 .dates { color: var(--muted); font-size: 11pt; }
 .goal { margin-top: 8mm; padding: 4mm 5mm; border-left: 2px solid var(--accent); background: linear-gradient(90deg, var(--accent-soft), transparent); border-radius: 0 3mm 3mm 0; max-width: 140mm; }

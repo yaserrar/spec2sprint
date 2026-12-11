@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1123">
+<title>Atlas Clinic · Sprint report 2</title>
+<style>
+@font-face{font-family:'Inter';font-weight:400;font-style:normal;src:url(data:font/woff2;base64,AA) format('woff2');}@font-face{font-family:'Inter';font-weight:500;font-style:normal;src:url(data:font/woff2;base64,AA) format('woff2');}@font-face{font-family:'Inter';font-weight:600;font-style:normal;src:url(data:font/woff2;base64,AA) format('woff2');}@font-face{font-family:'Inter';font-weight:700;font-style:normal;src:url(data:font/woff2;base64,AA) format('woff2');}
+@font-face{font-family:'Geist Mono';font-weight:400;font-style:normal;src:url(data:font/woff2;base64,AA) format('woff2');}@font-face{font-family:'Geist Mono';font-weight:500;font-style:normal;src:url(data:font/woff2;base64,AA) format('woff2');}
+@page { size: 297mm 210mm; margin: 0; }
+:root {
+  --accent: #e4572e;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent) 45%, transparent);
+  --accent-text: color-mix(in srgb, var(--accent) 55%, white);
+  --bg: #08090b; --panel: #111215; --panel-2: #16171b; --line: rgba(255,255,255,0.08);
+  --text: #f4f4f5; --muted: #a1a1aa; --subtle: #6b6b74; --warn: #f5b84b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); }
+body { font-family: 'Inter', system-ui, sans-serif; color: var(--text); -webkit-print-color-adjust: exact; print-color-adjust: exact; font-size: 10pt; line-height: 1.45; }
+.mono { font-family: 'Geist Mono', ui-monospace, monospace; }
+.dim { color: var(--subtle); }
+.muted { color: var(--muted); }
+.small { font-size: 8.5pt; }
+p { margin: 0 0 3mm; }
+a { color: inherit; text-decoration: none; }
+.page { position: relative; width: 297mm; height: 210mm; overflow: hidden; padding: 15mm 18mm 20mm; background: var(--bg); break-after: page; display: flex; flex-direction: column; }
+.page:last-child { break-after: auto; }
+.glow { position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(70% 60% at 100% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
+    linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px) 0 0 / 12mm 12mm,
+    linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px) 0 0 / 12mm 12mm;
+  mask-image: linear-gradient(180deg, #000 0%, transparent 75%); }
+.cover .glow { background:
+    radial-gradient(60% 75% at 92% 8%, color-mix(in srgb, var(--accent) 34%, transparent), transparent 70%),
+    radial-gradient(40% 50% at 0% 100%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
+    linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px) 0 0 / 12mm 12mm,
+    linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px) 0 0 / 12mm 12mm; mask-image: none; }
+.page > *:not(.glow) { position: relative; }
+.footer { position: absolute !important; left: 18mm; right: 18mm; bottom: 8mm; display: flex; justify-content: space-between; align-items: center; color: var(--subtle); font-size: 8pt; border-top: 1px solid var(--line); padding-top: 3mm; }
+.footer-left { display: flex; align-items: center; gap: 3mm; }
+.sep { width: 1px; height: 3mm; background: var(--line); display: inline-block; }
+.logo-lg { max-height: 13mm; max-width: 60mm; object-fit: contain; }
+.logo-sm { max-height: 4.5mm; max-width: 22mm; object-fit: contain; opacity: 0.85; }
+.wordmark { display: inline-flex; align-items: center; gap: 2.5mm; font-weight: 600; letter-spacing: -0.01em; }
+.wordmark-lg { font-size: 16pt; }
+.wordmark-sm { font-size: 8pt; gap: 1.5mm; color: var(--muted); }
+.monogram { display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 0.4em; background: var(--accent); color: #fff; font-weight: 700; font-size: 0.9em; }
+.wordmark-sm .monogram { border-radius: 0.3em; }
+.pill { font-size: 7.5pt; letter-spacing: 0.18em; padding: 1.6mm 3.2mm; border: 1px solid var(--accent-line); border-radius: 99px; color: var(--accent-text); background: var(--accent-soft); }
+.eyebrow { font-size: 8pt; letter-spacing: 0.18em; color: var(--accent-text); }
+h1 { font-size: 38pt; line-height: 1.05; letter-spacing: -0.03em; margin: 4mm 0 4mm; font-weight: 700; max-width: 150mm; }
+h2 { font-size: 22pt; line-height: 1.15; letter-spacing: -0.02em; margin: 2.5mm 0 0; font-weight: 600; max-width: 230mm; }
+.h2-small { font-size: 15pt; }
+.cover-top { display: flex; justify-content: space-between; align-items: center; }
+.cover-main { flex: 1; display: grid; grid-template-columns: 1.3fr 1fr; gap: 14mm; align-items: center; }
+.dates { color: var(--muted); font-size: 11pt; }
+.goal { margin-top: 8mm; padding: 4mm 5mm; border-left: 2px solid var(--accent); background: linear-gradient(90deg, var(--accent-soft), transparent); border-radius: 0 3mm 3mm 0; max-width: 140mm; }
+.goal-label { font-size: 7.5pt; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent-text); margin-bottom: 1.5mm; }
+.goal-text { font-size: 11.5pt; line-height: 1.5; }
+.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+.kpi { padding: 5mm 5.5mm; border: 1px solid var(--line); border-radius: 4mm; background: color-mix(in srgb, var(--panel) 85%, transparent); backdrop-filter: blur(4px); }
+.kpi-value { font-size: 26pt; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; }
+.kpi-label { color: var(--muted); font-size: 8.5pt; margin-top: 1mm; }
+.bar { height: 1.6mm; border-radius: 99px; background: rgba(255,255,255,0.08); overflow: hidden; margin-top: 3mm; }
+.bar span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.bar-lg { height: 2.4mm; }
+.cover-bottom { display: flex; gap: 3mm; align-items: center; color: var(--muted); font-size: 9pt; }
+.cover-bottom strong { color: var(--text); font-weight: 500; }
+.page-head { margin-bottom: 7mm; }
+.summary-grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 10mm; flex: 1; min-height: 0; align-items: start; }
+.modules { display: grid; gap: 2.2mm; margin-top: 2mm; }
+.module { display: grid; grid-template-columns: 1fr 34mm 10mm; gap: 3mm; align-items: center; font-size: 8.5pt; }
+.module-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e4e4e7; }
+.module .bar { margin: 0; }
+.module-pts { text-align: right; color: var(--muted); }
+.lead { font-size: 12pt; line-height: 1.65; color: #e4e4e7; }
+.block-label { font-size: 7.5pt; letter-spacing: 0.14em; text-transform: uppercase; color: var(--subtle); margin: 0 0 2.5mm; }
+.block-label.space { margin-top: 6mm; }
+.checks { list-style: none; padding: 0; margin: 0; display: grid; gap: 2.6mm; }
+.checks li { display: flex; gap: 3mm; align-items: flex-start; font-size: 10.5pt; }
+.check { flex: none; width: 4.2mm; height: 4.2mm; margin-top: 0.4mm; border-radius: 99px; background: var(--accent-soft); border: 1px solid var(--accent-line); position: relative; }
+.check::after { content: ''; position: absolute; left: 1.35mm; top: 0.7mm; width: 1.1mm; height: 2mm; border: solid var(--accent-text); border-width: 0 0.45mm 0.45mm 0; transform: rotate(45deg); }
+.card { border: 1px solid var(--line); background: var(--panel); border-radius: 4mm; padding: 5mm 5.5mm; }
+.card-warn { border-color: color-mix(in srgb, var(--warn) 30%, transparent); background: color-mix(in srgb, var(--warn) 6%, var(--panel)); }
+.card-warn .block-label { color: var(--warn); }
+.progress-card .big { font-size: 34pt; font-weight: 500; letter-spacing: -0.03em; line-height: 1; }
+.dots { display: flex; flex-wrap: wrap; gap: 1.6mm; }
+.dot { display: inline-block; width: 3.2mm; height: 3.2mm; border-radius: 99px; background: rgba(255,255,255,0.1); }
+.dot-done { background: var(--accent); }
+.dot-current { background: #fff; box-shadow: 0 0 0 0.8mm var(--accent-line); }
+.legend { display: flex; gap: 4mm; margin-top: 2.5mm; color: var(--subtle); }
+.legend span { display: inline-flex; gap: 1.4mm; align-items: center; }
+.legend .dot { width: 2.2mm; height: 2.2mm; }
+.mini-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin-top: 6mm; padding-top: 4mm; border-top: 1px solid var(--line); }
+.mini-value { font-size: 15pt; }
+.groups { display: grid; gap: 4mm; align-content: start; }
+.group-title { height: 7.8mm; }
+.group-title { display: flex; align-items: center; gap: 2.2mm; font-weight: 600; font-size: 10.5pt; margin-bottom: 2.2mm; }
+.accent-dot { width: 2mm; height: 2mm; border-radius: 99px; background: var(--accent); }
+.items { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; }
+.item { border: 1px solid var(--line); background: var(--panel); border-radius: 3mm; padding: 3mm 4mm; height: 25mm; overflow: hidden; display: flex; flex-direction: column; }
+.item-top { display: flex; gap: 2.5mm; align-items: center; font-size: 7.5pt; margin-bottom: 1.2mm; }
+.chip { padding: 0.4mm 2mm; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.chip-story { border-color: var(--accent-line); color: var(--accent-text); background: var(--accent-soft); }
+.key { margin-left: auto; color: var(--muted); }
+.item-title { font-weight: 600; font-size: 9.5pt; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.item-desc { color: var(--muted); font-size: 8.3pt; line-height: 1.35; margin-top: 0.6mm; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.item-codes { color: var(--subtle); font-size: 7pt; margin-top: auto; padding-top: 0.8mm; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.link-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; margin-bottom: 5mm; }
+.link-card { display: flex; gap: 5mm; align-items: center; }
+.qr { flex: none; width: 30mm; height: 30mm; padding: 2.5mm; border-radius: 3mm; background: #fff; }
+.qr svg { width: 100%; height: 100%; display: block; }
+.link-title { font-size: 13pt; font-weight: 600; margin-bottom: 0.6mm; }
+.url { display: block; margin: 2mm 0 1mm; color: var(--accent-text); font-size: 9pt; word-break: break-all; }
+.access-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 5mm; align-items: start; }
+.access-grid:has(> :only-child) { grid-template-columns: 1fr; }
+table.accounts { width: 100%; border-collapse: collapse; font-size: 9pt; }
+.accounts th { text-align: left; font-weight: 500; color: var(--subtle); font-size: 7.5pt; letter-spacing: 0.08em; text-transform: uppercase; padding: 0 0 2mm; border-bottom: 1px solid var(--line); }
+.accounts td { padding: 2.4mm 3mm 2.4mm 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.accounts tr:last-child td { border-bottom: 0; }
+.links { list-style: none; margin: 0; padding: 0; display: grid; gap: 2.5mm; }
+.links li { display: flex; flex-direction: column; }
+.links .url { margin: 0.5mm 0 0; }
+.next-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 6mm; flex: 1; min-height: 0; align-items: start; }
+.next-goal { font-size: 12pt; line-height: 1.5; margin: 2.5mm 0 4mm; padding-left: 3.5mm; border-left: 2px solid var(--accent); }
+.stack { display: grid; gap: 4mm; }
+ul.plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.8mm; }
+ul.plain li { display: flex; justify-content: space-between; gap: 4mm; font-size: 9pt; padding-bottom: 1.8mm; border-bottom: 1px solid var(--line); }
+ul.plain li:last-child { border-bottom: 0; padding-bottom: 0; }
+.li-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ul.plain li > .mono { flex: none; white-space: nowrap; }
+.card > .muted.small + ul.plain { margin-top: 4mm; }
+.prose { font-size: 9.5pt; line-height: 1.55; color: #e4e4e7; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow: hidden; }
+</style>
+</head>
+<body>
+<section class="page cover">
+  <div class="glow"></div>
+  <header class="cover-top">
+    <img class="logo logo-lg" src="data:image/png;base64,AAAA" alt="Atlas Clinic">
+    <span class="pill mono">SPRINT REPORT</span>
+  </header>
+  <div class="cover-main">
+    <div class="cover-title">
+      <div class="eyebrow mono">SPRINT 02 <span class="dim">/ 06</span></div>
+      <h1>Sprint 2</h1>
+      <div class="dates">14 Dec 2026 → 25 Dec 2026</div>
+      
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-value">6</div><div class="kpi-label">Points delivered</div></div>
+      <div class="kpi"><div class="kpi-value">2<span class="dim">/2</span></div><div class="kpi-label">Items delivered</div></div>
+      <div class="kpi"><div class="kpi-value">30<span class="dim">%</span></div><div class="kpi-label">Project progress</div><div class="bar"><span style="width:30%"></span></div></div>
+      <div class="kpi"><div class="kpi-value">2<span class="dim">/6</span></div><div class="kpi-label">Sprints</div></div>
+    </div>
+  </div>
+  <div class="cover-bottom">
+    
+    <span>Issued on 13 Dec 2026</span>
+  </div>
+  <footer class="footer">
+    <div class="footer-left"><img class="logo logo-sm" src="data:image/png;base64,AAAA" alt="Atlas Clinic"><span class="sep"></span><span>Sprint report · Sprint 2</span></div>
+    <div class="footer-right mono">01 / 05</div>
+  </footer>
+</section>
+<section class="page ">
+  <div class="glow"></div>
+  <header class="page-head">
+    <div class="eyebrow mono">IN SHORT</div>
+    <h2>Sprint 2</h2>
+  </header>
+  <div class="summary-grid">
+    <div class="summary-text">
+      
+      <div class="block-label">Highlights</div><ul class="checks"><li><span class="check"></span><span>Booking 1</span></li><li><span class="check"></span><span>Payments 1</span></li></ul>
+    </div>
+    <aside class="card progress-card">
+      <div class="block-label">Project progress</div>
+      <div class="big mono">30<span class="dim">%</span></div>
+      <div class="bar bar-lg"><span style="width:30%"></span></div>
+      <div class="muted small">30 / 100 pts</div>
+      <div class="block-label space">Sprints</div>
+      <div class="dots"><span class="dot dot-done" title="1"></span><span class="dot dot-current" title="2"></span><span class="dot dot-upcoming" title="3"></span><span class="dot dot-upcoming" title="4"></span><span class="dot dot-upcoming" title="5"></span><span class="dot dot-upcoming" title="6"></span></div>
+      <div class="legend small"><span><i class="dot dot-done"></i>done</span><span><i class="dot dot-current"></i>this sprint</span><span><i class="dot dot-upcoming"></i>upcoming</span></div>
+      <div class="mini-stats">
+        <div><div class="mini-value mono">6</div><div class="muted small">Points delivered</div></div>
+        <div><div class="mini-value mono">2/2</div><div class="muted small">Items delivered</div></div>
+      </div>
+      <div class="block-label space">Delivered by module (points)</div><div class="modules"><div class="module"><span class="module-name">Booking</span><span class="bar"><span style="width:100%"></span></span><span class="module-pts mono">6</span></div><div class="module"><span class="module-name">Payments</span><span class="bar"><span style="width:50%"></span></span><span class="module-pts mono">3</span></div></div>
+    </aside>
+  </div>
+  <footer class="footer">
+    <div class="footer-left"><img class="logo logo-sm" src="data:image/png;base64,AAAA" alt="Atlas Clinic"><span class="sep"></span><span>Sprint report · Sprint 2</span></div>
+    <div class="footer-right mono">02 / 05</div>
+  </footer>
+</section>
+<section class="page ">
+  <div class="glow"></div>
+  <header class="page-head">
+    <div class="eyebrow mono">WHAT WAS DELIVERED</div>
+    <h2>2 · 6 pts</h2>
+  </header>
+  <div class="groups">
+    <section class="group">
+      <div class="group-title"><span class="accent-dot"></span>Booking</div>
+      <div class="items"><article class="item">
+    <div class="item-top"><span class="chip chip-story">Feature</span><span class="mono dim">3 pts</span><span class="mono key">SCRUM-31</span></div>
+    <div class="item-title">Booking 1</div>
+    <div class="item-desc">Does a thing.</div>
+    <div class="item-codes mono">F-10 · F-11 · F-12 · F-13 +2</div>
+  </article><article class="item">
+    <div class="item-top"><span class="chip ">Technical</span><span class="mono dim">3 pts</span></div>
+    <div class="item-title">Booking 2</div>
+    
+    <div class="item-codes mono">F-01</div>
+  </article></div>
+    </section><section class="group">
+      <div class="group-title"><span class="accent-dot"></span>Payments</div>
+      <div class="items"><article class="item">
+    <div class="item-top"><span class="chip chip-story">Feature</span><span class="mono dim">3 pts</span></div>
+    <div class="item-title">Payments 1</div>
+    <div class="item-desc">Does a thing.</div>
+    
+  </article></div>
+    </section>
+  </div>
+  <footer class="footer">
+    <div class="footer-left"><img class="logo logo-sm" src="data:image/png;base64,AAAA" alt="Atlas Clinic"><span class="sep"></span><span>Sprint report · Sprint 2</span></div>
+    <div class="footer-right mono">03 / 05</div>
+  </footer>
+</section>
+<section class="page ">
+  <div class="glow"></div>
+  <header class="page-head">
+    <div class="eyebrow mono">TRY IT</div>
+    <h2>Try it</h2>
+  </header>
+  <div class="link-grid"><div class="card link-card">
+      <div class="qr"><svg id="d"></svg></div>
+      <div class="link-body">
+        <div class="link-title">Demo</div>
+        <div class="muted small">The sprint’s demo video</div>
+        <a class="url mono" href="https://loom.com/share/demo">loom.com/share/demo</a>
+        <div class="dim small">Scan to open</div>
+      </div>
+    </div><div class="card link-card">
+      <div class="qr"><svg id="s"></svg></div>
+      <div class="link-body">
+        <div class="link-title">Pre-production</div>
+        <div class="muted small">The version to test, before it goes live</div>
+        <a class="url mono" href="https://staging.atlas.dev/">staging.atlas.dev</a>
+        <div class="dim small">Scan to open</div>
+      </div>
+    </div></div>
+  <div class="access-grid">
+    <div class="card">
+      <div class="block-label">Test accounts</div>
+      <table class="accounts">
+        <thead><tr><th>Profile</th><th>Login</th><th>Password</th></tr></thead>
+        <tbody><tr><td>Doctor<div class="dim small">Full rights</div></td><td class="mono">doc@atlas.dev</td><td class="mono">S3cret!</td></tr></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <div class="block-label">Useful links</div>
+      <ul class="links"><li><span>docs.atlas.dev</span><a class="mono url" href="https://docs.atlas.dev/">docs.atlas.dev</a></li></ul>
+    </div>
+  </div>
+  <footer class="footer">
+    <div class="footer-left"><img class="logo logo-sm" src="data:image/png;base64,AAAA" alt="Atlas Clinic"><span class="sep"></span><span>Sprint report · Sprint 2</span></div>
+    <div class="footer-right mono">04 / 05</div>
+  </footer>
+</section>
+<section class="page ">
+  <div class="glow"></div>
+  <header class="page-head">
+    <div class="eyebrow mono">WHAT’S NEXT</div>
+    <h2>Next sprint · Payments</h2>
+  </header>
+  <div class="next-grid">
+    <div class="card">
+      <div class="muted small">Sprint 3 · 28 Dec 2026 → 8 Jan 2027</div>
+      <div class="next-goal">Patients pay online.</div>
+      <ul class="plain"><li><span class="li-title">Payments 3</span><span class="mono dim">3 pts</span></li><li><span class="li-title">Payments 4</span><span class="mono dim">3 pts</span></li><li><span class="li-title">Payments 5</span><span class="mono dim">3 pts</span></li><li><span class="li-title">Payments 6</span><span class="mono dim">3 pts</span></li><li><span class="li-title">Payments 7</span><span class="mono dim">3 pts</span></li><li><span class="li-title">Payments 8</span><span class="mono dim">3 pts</span></li><li><span class="li-title">Payments 9</span><span class="mono dim">3 pts</span></li><li><span class="li-title">Payments 10</span><span class="mono dim">3 pts</span></li><li><span class="li-title">Payments 11</span><span class="mono dim">3 pts</span></li><li class="dim">and 2 more</li></ul>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <div class="block-label">Carried over to the next sprint</div>
+        <ul class="plain"><li><span class="li-title">Payments 2</span><span class="mono dim">3 pts</span></li></ul>
+      </div>
+      <div class="card card-warn"><div class="block-label">Things to know</div><div class="prose clamp"><p>Slow search on big agendas.</p></div></div>
+      <div class="card"><div class="block-label">Notes</div><div class="prose clamp"><p>First paragraph.</p><p>Second &lt;b&gt;paragraph&lt;/b&gt;.</p></div></div>
+    </div>
+  </div>
+  <footer class="footer">
+    <div class="footer-left"><img class="logo logo-sm" src="data:image/png;base64,AAAA" alt="Atlas Clinic"><span class="sep"></span><span>Sprint report · Sprint 2</span></div>
+    <div class="footer-right mono">05 / 05</div>
+  </footer>
+</section>
+</body>
+</html>
