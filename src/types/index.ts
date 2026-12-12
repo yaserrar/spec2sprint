@@ -338,7 +338,7 @@ export type JiraPreviewDto = {
   uncovered: { code: string; title: string }[];
   /** Why the plan's sprints can't be pushed (no team, invalid plan…), else null. */
   planIssue: string | null;
-  /** Active items with no reviewed test case: an info line, not a blocker (test-plan spec §7.1). */
+  /** Active, non-template, non-mitigation items with criteria and no reviewed test case (counted like the test plan step, test-plan spec §3.9): an info line, not a blocker (test-plan spec §7.1). */
   withoutTests: number;
   actions: { localType: JiraLocalType; localId: string; title: string; kind: JiraActionKind; jiraKey: string | null; reason: string | null }[];
 };

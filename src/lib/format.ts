@@ -55,11 +55,11 @@ export const countOf = (n: number, one: string, many: string) => `${n} ${n === 1
  */
 export const compareCodes = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
-/** A name as a file-name part: "Café & Co." → "cafe-co"; "project" when nothing is left. */
-export const fileSlug = (name: string) =>
+/** A name as a file-name part: "Café & Co." → "cafe-co"; `fallback` ("project") when nothing is left. */
+export const fileSlug = (name: string, fallback = 'project') =>
   name
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'project';
+    .replace(/^-|-$/g, '') || fallback;
