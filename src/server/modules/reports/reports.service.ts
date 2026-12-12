@@ -3,18 +3,27 @@ import { z } from 'zod';
 import { prisma } from '~/server/config/prisma';
 import { decrypt, encrypt } from '~/server/config/secrets';
 import { HttpError, notFound, notReady } from '~/server/http/errors';
-import { parseJson } from '~/server/presenters';
+import { dodSchema, parseJson, presentRisk, presentTestCase, riskInclude, snapshotRisks, stringList } from '~/server/presenters';
 import { getAi } from '~/server/modules/ai';
 import { jiraService } from '~/server/modules/jira/jira.service';
 import { jobsService } from '~/server/modules/jobs/jobs.service';
 import { planService } from '~/server/modules/plan/plan.service';
 import { projectRoles } from '~/server/modules/projects/projects.service';
+import { saveSnapshot } from '~/server/modules/risks/risks.service';
+import { prioritySchema } from '~/lib/ai-schemas';
 import { fileSlug } from '~/lib/format';
 import { toIso } from '~/lib/planner/dates';
-import { accentOf, type ReportData, type ReportItem } from '~/lib/report/report-data';
+import { accentOf, type ReportData, type ReportItem, type StoredReportData } from '~/lib/report/report-data';
 import { renderReportHtml } from '~/lib/report/report-html';
+import { reportRisks } from '~/lib/report/report-risks';
+import { levelOf } from '~/lib/risk/risk-matrix';
+import { previousSnapshot, toSnapshotRisk } from '~/lib/risk/trend';
+import { dodOrDefaults } from '~/lib/tests/dod';
+import { exitCriteria } from '~/lib/tests/exit-criteria';
+import { itemTestStats, sprintTestStats } from '~/lib/tests/test-stats';
+import { snapshotKindSchema } from '~/schemas/risks';
 import type { ReportInput } from '~/schemas/report';
-import type { ReportBrandingDto, ReportsOverviewDto, SprintReportDto, SprintState } from '~/types';
+import type { ReportBrandingDto, ReportsOverviewDto, SnapshotRisk, SprintReportDto, SprintState, TestCaseDto } from '~/types';
 import { reportAssets } from './assets';
 import { brandingService } from './branding';
 import { htmlToPdf } from './pdf';
@@ -42,7 +51,13 @@ async function contextOf(projectId: string) {
   const epics = await prisma.epic.findMany({
     where: { projectId },
     orderBy: { position: 'asc' },
-    include: { items: { where: { status: 'ACTIVE' }, orderBy: { position: 'asc' }, include: { requirements: { include: { requirement: { select: { code: true } } } } } } },
+    include: {
+      items: {
+        where: { status: 'ACTIVE' },
+        orderBy: { position: 'asc' },
+        include: { requirements: { include: { requirement: { select: { code: true } } } }, riskAction: { select: { id: true } } },
+      },
+    },
   });
   const jira = await jiraService.doneState(projectId);
   const items = new Map(
@@ -58,6 +73,11 @@ async function contextOf(projectId: string) {
           description: i.description,
           codes: [...new Set(i.requirements.map((l) => l.requirement.code))].sort(),
           jiraKey: jira.keys.get(i.id) ?? null,
+          // For the recette exit criteria (test-plan spec §3.2).
+          priority: prioritySchema.catch('SHOULD').parse(i.priority),
+          isTemplate: i.isTemplate,
+          isMitigation: i.riskAction !== null,
+          criteriaCount: parseJson(i.acceptanceCriteria, stringList, []).length,
         },
       ]),
     ),
@@ -106,13 +126,36 @@ function fieldsOf(row: ReportRow | null) {
   };
 }
 
+/**
+ * What the report shows of the test plan and the risk map (test-plan spec
+ * §3.5, §3.8): the cases of active items, the Definition of Done, the
+ * register out of draft and the snapshots trends are measured from.
+ */
+async function outputsOf(projectId: string) {
+  const [cases, risks, snapshots] = await Promise.all([
+    prisma.testCase.findMany({ where: { projectId, item: { status: 'ACTIVE' } } }),
+    prisma.risk.findMany({ where: { projectId, status: { not: 'DRAFT' } }, include: riskInclude }),
+    prisma.riskSnapshot.findMany({ where: { projectId }, select: { kind: true, key: true, date: true, label: true, risksJson: true } }),
+  ]);
+  const bare = { levelOf, itemIds: new Set<string>(), sprintOf: () => null, coveringCases: 0 };
+  const byItem = new Map<string, TestCaseDto[]>();
+  for (const c of cases.map(presentTestCase)) byItem.set(c.itemId, [...(byItem.get(c.itemId) ?? []), c]);
+  return {
+    casesOf: (itemId: string) => byItem.get(itemId) ?? [],
+    risks: risks.map((row): SnapshotRisk => toSnapshotRisk(presentRisk(row, bare))),
+    snapshots: snapshots.map((row) => ({ kind: snapshotKindSchema.catch('SPRINT').parse(row.kind), key: row.key, date: row.date, label: row.label, risksJson: row.risksJson })),
+  };
+}
+
+type Outputs = Awaited<ReturnType<typeof outputsOf>>;
+
 /** The report's data as it stands now (the preview), or frozen by `generate`. */
-function dataOf(ctx: Context, index: number, row: ReportRow | null): ReportData {
+function dataOf(ctx: Context, index: number, row: ReportRow | null, out: Outputs): ReportData {
   const sprint = sprintOf(ctx, index);
   const f = fieldsOf(row);
   const toItem = (id: string): ReportItem => {
     const i = ctx.items.get(id)!;
-    return { title: i.title, type: i.type, points: i.points, epic: i.epic, codes: i.codes, description: i.description, jiraKey: i.jiraKey };
+    return { title: i.title, type: i.type, points: i.points, epic: i.epic, codes: i.codes, description: i.description, jiraKey: i.jiraKey, tests: itemTestStats(out.casesOf(id)) };
   };
   const delivered = sprint.itemIds.filter((id) => isDone(ctx, sprint, id, f.done));
   const carried = sprint.itemIds.filter((id) => !isDone(ctx, sprint, id, f.done));
@@ -123,6 +166,10 @@ function dataOf(ctx: Context, index: number, row: ReportRow | null): ReportData 
   const projectDone = ctx.useJira
     ? allPlanned.filter((id) => ctx.jira.done.has(id))
     : [...ctx.sprints.slice(0, index).flatMap((s) => s.itemIds), ...delivered];
+  // A failed test doesn't undo "done": it shows (test-plan spec §3.5).
+  const sprintCases = sprint.itemIds.flatMap((id) => out.casesOf(id));
+  const tested = sprintTestStats(delivered, sprintCases);
+  const previous = previousSnapshot(out.snapshots, sprint.end, 'SPRINT');
   return {
     language: f.language,
     project: { name: ctx.project.name, client: ctx.project.clientName, accent: accentOf(ctx.project.accentColor) },
@@ -148,12 +195,31 @@ function dataOf(ctx: Context, index: number, row: ReportRow | null): ReportData 
     knownIssues: f.knownIssues,
     source: ctx.useJira ? 'jira' : 'manual',
     generatedAt: new Date().toISOString(),
+    tested,
+    exit: tested
+      ? exitCriteria({
+          items: sprint.itemIds.map((id) => {
+            const i = ctx.items.get(id)!;
+            return { id, priority: i.priority, status: 'ACTIVE', isTemplate: i.isTemplate, isMitigation: i.isMitigation, criteriaCount: i.criteriaCount };
+          }),
+          cases: sprintCases,
+        })
+      : null,
+    dod: tested ? dodOrDefaults(parseJson(ctx.project.dodJson, dodSchema.nullable(), null)).map((d) => d.text) : null,
+    risks: reportRisks({
+      include: row?.includeRisks ?? null,
+      risks: out.risks,
+      previous: previous ? { label: previous.label, risks: snapshotRisks(previous.risksJson) } : null,
+      date: sprint.end,
+      language: f.language,
+    }),
   };
 }
 
-const snapshotSchema = z.custom<ReportData>((v) => Boolean(v && typeof v === 'object' && 'sprint' in (v as object)));
+/** A frozen report; one from before the test plan and the risk map lacks their fields (the renderer defaults them). */
+const snapshotSchema = z.custom<StoredReportData>((v) => Boolean(v && typeof v === 'object' && 'sprint' in (v as object)));
 
-async function render(projectId: string, data: ReportData) {
+async function render(projectId: string, data: StoredReportData) {
   const assets = await reportAssets({ logo: await brandingService.logo(projectId), demoUrl: data.access.demoUrl, stagingUrl: data.access.stagingUrl });
   return renderReportHtml(data, assets);
 }
@@ -271,7 +337,7 @@ export const reportsService = {
     return jobsService.start({ projectId, kind: 'REPORT_SUMMARY', targetId: String(index) }, async ({ progress }) => {
       await progress('Writing the summary', 0, 1);
       const row = await reportRow(projectId, index);
-      const data = dataOf(ctx, index, row);
+      const data = dataOf(ctx, index, row, await outputsOf(projectId));
       const summary = await (await getAi()).sprintSummary({
         project: { name: ctx.project.name, clientName: ctx.project.clientName, context: ctx.project.context, roles: projectRoles(ctx.project.rolesJson) },
         language: data.language,
@@ -293,19 +359,31 @@ export const reportsService = {
   /** The preview: the report as it would be generated now. */
   async previewHtml(projectId: string, index: number) {
     const ctx = await contextOf(projectId);
-    return render(projectId, dataOf(ctx, index, await reportRow(projectId, index)));
+    return render(projectId, dataOf(ctx, index, await reportRow(projectId, index), await outputsOf(projectId)));
   },
 
-  /** Freezes the data and prints the PDF. */
+  /**
+   * Freezes the data and prints the PDF. The register's `SPRINT` snapshot is
+   * written in the same transaction, dated the sprint's end, unless a later
+   * snapshot exists (test-plan spec §3.8): regenerating an old report never
+   * rewrites history.
+   */
   async generatePdf(projectId: string, index: number) {
     const ctx = await contextOf(projectId);
     const row = await reportRow(projectId, index);
-    const data = dataOf(ctx, index, row);
+    const out = await outputsOf(projectId);
+    const data = dataOf(ctx, index, row, out);
     const pdf = await htmlToPdf(await render(projectId, data));
-    await prisma.sprintReport.upsert({
-      where: { projectId_sprintIndex: { projectId, sprintIndex: index } },
-      create: { projectId, sprintIndex: index, snapshot: JSON.stringify(data), generatedAt: new Date() },
-      update: { snapshot: JSON.stringify(data), generatedAt: new Date() },
+    await prisma.$transaction(async (tx) => {
+      await tx.sprintReport.upsert({
+        where: { projectId_sprintIndex: { projectId, sprintIndex: index } },
+        create: { projectId, sprintIndex: index, snapshot: JSON.stringify(data), generatedAt: new Date() },
+        update: { snapshot: JSON.stringify(data), generatedAt: new Date() },
+      });
+      // Only once the register has a reviewed risk: an empty snapshot would freeze the kickoff baseline of a project that doesn't use the risk map.
+      if (out.risks.length) {
+        await saveSnapshot(tx, { projectId, kind: 'SPRINT', key: `SPRINT:${index}`, sprintIndex: index, date: data.sprint.end, label: `Sprint ${index + 1}`, docJson: null });
+      }
     });
     return { pdf, fileName: `${fileSlug(ctx.project.name)}-sprint-${index + 1}-report.pdf` };
   },

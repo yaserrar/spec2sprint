@@ -1,4 +1,5 @@
 import 'server-only';
+import { strToU8, zipSync, type Zippable } from 'fflate';
 import type { z } from 'zod';
 import type { Prisma } from '~/generated/prisma/client';
 import { prisma } from '~/server/config/prisma';
@@ -18,6 +19,7 @@ import { applyDodEdit, dodOrDefaults } from '~/lib/tests/dod';
 import { exitCriteria, type ExitCase, type ExitItem } from '~/lib/tests/exit-criteria';
 import { clipCases, criteriaWithoutCase, defaultPriority, formatCodes, tiedRiskLevel } from '~/lib/tests/test-cases';
 import { BULK_NOTE, testCasesCsv, testCsvFileName } from '~/lib/tests/test-csv';
+import { playwrightFiles, playwrightZipName } from '~/lib/tests/playwright-export';
 import { planCounts, type CountCase, type CountItem } from '~/lib/tests/test-stats';
 import { riskStatusSchema, type RiskLevel, type RiskStatus } from '~/schemas/risks';
 import type { createTestCaseBody, DodInput, Language, recordResultsBody, testCasePatch, TestScope } from '~/schemas/tests';
@@ -511,5 +513,18 @@ export const testsService = {
     const plan = await this.get(projectId);
     const body = `﻿${testCasesCsv(plan, lang, { drafts })}`; // BOM: Excel reads UTF-8 correctly
     return { body, fileName: testCsvFileName(project.name, lang) };
+  },
+
+  /**
+   * The Playwright skeletons as a zip (test-plan spec §3.4, wave 5c): one
+   * `e2e/<nn>-<epic>.spec.ts` per epic with reviewed automated E2E cases.
+   */
+  async playwright(projectId: string) {
+    const project = await projectOf(projectId);
+    const plan = await this.get(projectId);
+    const files = playwrightFiles({ projectName: project.name, date: toIso(Date.now()), epics: plan.epics });
+    if (!files.length) throw notReady('No reviewed automated end-to-end case to export: review one first.');
+    const zippable: Zippable = Object.fromEntries(files.map((f) => [f.path, strToU8(f.content)]));
+    return { body: zipSync(zippable), fileName: playwrightZipName(project.name) };
   },
 };

@@ -37,3 +37,8 @@ export async function reportAssets(input: { logo: { data: Buffer; mime: string }
     qr: { demo, staging },
   };
 }
+
+/** Fonts and the logo: a document with no links to print as QR codes (the risk map, test-plan spec §3.8). */
+export async function documentAssets(logo: { data: Buffer; mime: string } | null): Promise<Pick<ReportAssets, 'fonts' | 'logo'>> {
+  return { fonts: await loadFonts(), logo: logo ? `data:${logo.mime};base64,${logo.data.toString('base64')}` : null };
+}
