@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Add, CloseCircle } from 'iconsax-react';
 import { toast } from 'sonner';
+import { confirm } from '~/components/shared/confirm-dialog';
 import { Button } from '~/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '~/components/ui/dialog';
 import { Field, FieldLabel } from '~/components/ui/field';
@@ -12,7 +13,43 @@ import { Textarea } from '~/components/ui/textarea';
 import { useCreateEpic, useSplitItem, useUpdateEpic } from '~/hooks/data';
 import { POINTS } from '~/lib/ai-schemas';
 import { getErrorMessage } from '~/lib/api-errors';
+import type { RegenerateLoss } from '~/schemas/backlog';
 import type { EpicDto, ItemDto } from '~/types';
+
+/**
+ * The API refused to regenerate because it would delete reviewed work (409
+ * CONFIRMATION_REQUIRED, test-plan spec §3.1): what goes, from the counts in
+ * its `details`. Resolves true for "Regenerate anyway".
+ */
+export function confirmRegenerateLoss(loss: RegenerateLoss): Promise<boolean> {
+  const lines: [number, string, string][] = [
+    [loss.reviewedCases, 'reviewed test case', 'reviewed test cases'],
+    [loss.manualCases, 'test case written by hand', 'test cases written by hand'],
+    [loss.casesWithResult, 'recorded test result', 'recorded test results'],
+    [loss.linkedActions, 'mitigation item linked to a risk', 'mitigation items linked to a risk'],
+  ];
+  return confirm({
+    title: 'Regenerating deletes reviewed work',
+    description: (
+      <>
+        Every epic and item is replaced, and these go with them:
+        <span className="mx-auto my-2 flex w-fit flex-col gap-1 sm:mx-0">
+          {lines
+            .filter(([n]) => n > 0)
+            .map(([n, one, many]) => (
+              <span key={one} className="flex items-baseline gap-2">
+                <span className="min-w-6 text-right font-mono text-foreground">{n}</span>
+                {n === 1 ? one : many}
+              </span>
+            ))}
+        </span>
+        Test case codes are not reused, and the risks keep their actions, unlinked from the backlog.
+      </>
+    ),
+    confirmLabel: 'Regenerate anyway',
+    destructive: true,
+  });
+}
 
 /** An item too big for a sprint becomes several, chained (each part waits for the previous one). */
 export function SplitItemDialog({ projectId, item, onOpenChange }: { projectId: string; item: ItemDto | null; onOpenChange: (open: boolean) => void }) {

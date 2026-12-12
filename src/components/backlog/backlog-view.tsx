@@ -19,11 +19,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~
 import { Skeleton } from '~/components/ui/skeleton';
 import { isRunning, useBacklog, useGenerateBacklog, useJob, useMergeItems, useMoveItem, useProject, useRemoveEpic } from '~/hooks/data';
 import { POINTS, PRIORITY_VALUES } from '~/lib/ai-schemas';
-import { getErrorMessage } from '~/lib/api-errors';
+import { getErrorMessage, isApiError } from '~/lib/api-errors';
 import { plural } from '~/lib/format';
 import { cn } from '~/lib/utils';
+import { regenerateLossSchema } from '~/schemas/backlog';
 import type { EpicDto, ItemDto } from '~/types';
-import { EpicDialog, SplitItemDialog } from './backlog-dialogs';
+import { confirmRegenerateLoss, EpicDialog, SplitItemDialog } from './backlog-dialogs';
 import { ItemSheet } from './item-sheet';
 import { PointsBadge, PriorityPill, PRIORITY_LABEL, RolePill } from './pills';
 
@@ -39,6 +40,7 @@ function matches(i: ItemDto, f: Filters) {
   if (f.points !== ALL && String(i.points) !== f.points) return false;
   if (f.flag === 'uncovering' && (i.requirementIds.length || i.isTemplate)) return false;
   if (f.flag === 'review' && !i.needsReview) return false;
+  if (f.flag === 'notests' && i.tests.total > 0) return false;
   if (f.flag === 'descoped' && i.status !== 'DESCOPED') return false;
   if (f.flag !== 'descoped' && i.status === 'DESCOPED' && f.flag !== ALL) return false;
   return true;
@@ -70,6 +72,22 @@ export function BacklogView({ projectId }: { projectId: string }) {
   const generating = isRunning(job);
   const filtering = filters.query || filters.role !== ALL || filters.priority !== ALL || filters.points !== ALL || filters.flag !== ALL;
 
+  // Reviewed test cases, results or mitigation items would be deleted: the API asks first (test-plan spec §3.1).
+  const run = (confirmLoss: boolean) =>
+    generate.mutate(
+      { confirmLoss },
+      {
+        onError: async (e) => {
+          const loss = isApiError(e, 'CONFIRMATION_REQUIRED') ? regenerateLossSchema.safeParse(e.details) : null;
+          if (!confirmLoss && loss?.success) {
+            if (await confirmRegenerateLoss(loss.data)) run(true);
+            return;
+          }
+          toast.error(getErrorMessage(e));
+        },
+      },
+    );
+
   const start = async () => {
     if (data?.totals.items) {
       const ok = await confirm({
@@ -80,7 +98,7 @@ export function BacklogView({ projectId }: { projectId: string }) {
       });
       if (!ok) return;
     }
-    generate.mutate(undefined, { onError: (e) => toast.error(getErrorMessage(e)) });
+    run(false);
   };
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
@@ -179,6 +197,7 @@ export function BacklogView({ projectId }: { projectId: string }) {
                 options={[
                   ['uncovering', 'Covering no requirement'],
                   ['review', 'To check (spec changed)'],
+                  ['notests', 'No test case'],
                   ['descoped', 'Descoped'],
                 ]}
                 allLabel="Everything"

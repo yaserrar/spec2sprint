@@ -1,8 +1,9 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { Controller, useForm, useWatch } from 'react-hook-form';
-import { Add, CloseCircle, MagicStar, Scissor, Trash, Warning2 } from 'iconsax-react';
+import { Add, ArrowRight2, ClipboardTick, CloseCircle, MagicStar, Scissor, Trash, Warning2 } from 'iconsax-react';
 import { toast } from 'sonner';
 import { FormError, FormField } from '~/components/forms/form-field';
 import { confirm } from '~/components/shared/confirm-dialog';
@@ -16,6 +17,7 @@ import { Switch } from '~/components/ui/switch';
 import { useCreateItem, useEstimateItem, useProject, useRemoveItem, useSpec, useUpdateItem } from '~/hooks/data';
 import { POINTS, PRIORITY_VALUES, type ItemType, type Priority } from '~/lib/ai-schemas';
 import { getErrorMessage } from '~/lib/api-errors';
+import { plural } from '~/lib/format';
 import { itemBody } from '~/schemas/backlog';
 import type { BacklogDto, ItemDto } from '~/types';
 import { PRIORITY_LABEL } from './pills';
@@ -219,6 +221,7 @@ function Body({ projectId, backlog, item, epicId, onDone, onSplit }: { projectId
           </Button>
           <FieldDescription>Two to five is usually right.</FieldDescription>
         </Field>
+        {item ? <TestsLine projectId={projectId} item={item} /> : null}
         <Controller
           control={form.control}
           name="requirementIds"
@@ -298,6 +301,23 @@ function Body({ projectId, backlog, item, epicId, onDone, onSplit }: { projectId
         </div>
       </div>
     </form>
+  );
+}
+
+/** The item's test cases (test-plan spec §8.1), with a link to them in the test plan. */
+function TestsLine({ projectId, item }: { projectId: string; item: ItemDto }) {
+  const { total, reviewed } = item.tests;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border bg-fill-faint px-3 py-2.5 text-[13px]">
+      <ClipboardTick className="size-4 shrink-0 text-subtle-foreground" />
+      <span className="min-w-0 flex-1 text-muted-foreground">
+        <span className="text-foreground">Tests</span> · {total ? `${plural(total, 'case')} · ${reviewed} reviewed` : 'no test case yet'}
+      </span>
+      <Link href={`/projects/${projectId}/tests?view=cases&item=${item.id}`} className="inline-flex items-center gap-1 rounded-md text-brand-muted outline-none hover:text-brand focus-visible:ring-3 focus-visible:ring-ring/50">
+        {total ? 'Open in the test plan' : 'Test plan'}
+        <ArrowRight2 className="size-3.5" />
+      </Link>
+    </div>
   );
 }
 

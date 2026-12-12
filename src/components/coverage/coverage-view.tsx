@@ -18,12 +18,14 @@ import { getErrorMessage } from '~/lib/api-errors';
 import { percent, plural } from '~/lib/format';
 import { cn } from '~/lib/utils';
 import { apiClient } from '~/services/api';
-import type { RequirementDto } from '~/types';
+import type { RequirementDto, TraceabilityRow } from '~/types';
 
-type Tab = 'ALL' | CoverageStatus;
+/** `NO_CASE`: covered, but no reviewed test case counts for it (test-plan spec §3.3). */
+type Tab = 'ALL' | CoverageStatus | 'NO_CASE';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'UNCOVERED', label: 'Not covered' },
   { key: 'COVERED', label: 'Covered' },
+  { key: 'NO_CASE', label: 'No test case' },
   { key: 'OUT_OF_SCOPE', label: 'Out of scope' },
   { key: 'ALL', label: 'All' },
 ];
@@ -57,8 +59,14 @@ export function CoverageView({ projectId }: { projectId: string }) {
   const { counts, ratio } = data.coverage;
   const current: Tab = tab ?? (counts.UNCOVERED ? 'UNCOVERED' : 'ALL');
   const byId = new Map(data.requirements.map((r) => [r.id, r]));
-  const rows = data.coverage.rows.filter((r) => current === 'ALL' || r.status === current);
-  const orphans = data.coverage.orphanItemIds.map((id) => data.items[id]).filter((i) => i && !i.isTemplate);
+  const trace = data.traceability;
+  const traceOf = new Map((trace?.rows ?? []).map((t) => [t.requirementId, t]));
+  const noCase = (requirementId: string) => traceOf.get(requirementId)?.design === 'NONE';
+  const rows = data.coverage.rows.filter((r) => current === 'ALL' || (current === 'NO_CASE' ? noCase(r.requirementId) : r.status === current));
+  const tabs = TABS.filter((t) => t.key !== 'NO_CASE' || trace);
+  const tabCount = (key: Tab) => (key === 'ALL' ? data.coverage.rows.length : key === 'NO_CASE' ? (trace?.counts.none ?? 0) : counts[key]);
+  // Mitigation work (made from a risk's action) and standard items aren't orphans.
+  const orphans = data.coverage.orphanItemIds.map((id) => data.items[id]).filter((i) => i && !i.isTemplate && !i.riskCode);
 
   return (
     <div className="flex flex-col gap-5">
@@ -100,9 +108,33 @@ export function CoverageView({ projectId }: { projectId: string }) {
           </div>
         ))}
       </dl>
+      {trace ? (
+        <dl aria-label="Test cases" className="grid grid-cols-2 gap-3 md:grid-cols-3">
+          {[
+            ['Cases written', `${trace.counts.written} / ${trace.counts.covered}`, 'covered requirements with a reviewed case for every criterion'],
+            ['Run / passed', `${trace.counts.runCases} / ${trace.counts.passedCases}`, `of ${plural(trace.counts.reviewedCases, 'reviewed case')}`],
+            ['Planned, no test case', trace.counts.itemsWithoutCase, trace.counts.itemsWithoutCase ? 'items with criteria and no reviewed case' : 'none'],
+          ].map(([label, value, hint]) => (
+            <div key={label as string} className="flex min-w-0 flex-col gap-1 rounded-xl border bg-fill-faint px-4 py-3">
+              <dt className="text-xs text-subtle-foreground">{label}</dt>
+              <dd className="font-mono text-lg tabular-nums text-foreground">{value}</dd>
+              <dd className="text-xs text-subtle-foreground">{hint}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {trace ? (
+        <p className="-mt-2 px-1 text-xs text-subtle-foreground">
+          Test cases are written, reviewed and run in the{' '}
+          <Link href={`/projects/${projectId}/tests`} className="text-brand-muted underline underline-offset-3 hover:text-brand">
+            test plan
+          </Link>
+          .
+        </p>
+      ) : null}
 
       <div role="tablist" aria-label="Filter" className="flex w-fit flex-wrap gap-1 rounded-lg border bg-fill p-0.5">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button
             key={t.key}
             role="tab"
@@ -111,20 +143,23 @@ export function CoverageView({ projectId }: { projectId: string }) {
             className={cn('rounded-md px-3 py-1.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/50', current === t.key ? 'bg-fill-raised text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}
           >
             {t.label}
-            <span className="ml-1.5 font-mono text-[11px] text-subtle-foreground">{t.key === 'ALL' ? data.coverage.rows.length : counts[t.key]}</span>
+            <span className="ml-1.5 font-mono text-[11px] text-muted-foreground">{tabCount(t.key)}</span>
           </button>
         ))}
       </div>
 
       {rows.length ? (
         <div className="min-w-0 overflow-x-auto rounded-xl border bg-fill-faint">
-          <table className="w-full min-w-[720px] text-[13px]">
+          <table className={cn('w-full text-[13px]', trace ? 'min-w-[860px]' : 'min-w-[720px]')}>
             <thead className="border-b text-left text-xs text-subtle-foreground">
               <tr>
                 <th className="px-3 py-2.5 font-normal">Requirement</th>
                 <th className="w-32 px-3 py-2.5 font-normal">Status</th>
                 <th className="px-3 py-2.5 font-normal">Covered by</th>
-                <th className="w-40 px-3 py-2.5" />
+                {trace ? <th className="w-40 px-3 py-2.5 font-normal">Tests</th> : null}
+                <th className="relative w-40 px-3 py-2.5">
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -158,6 +193,11 @@ export function CoverageView({ projectId }: { projectId: string }) {
                         ))}
                       </ul>
                     </td>
+                    {trace ? (
+                      <td className="px-3 py-3">
+                        <TestsCell row={traceOf.get(row.requirementId) ?? null} />
+                      </td>
+                    ) : null}
                     <td className="px-3 py-3 text-right">
                       {row.status === 'UNCOVERED' ? (
                         <Button size="xs" variant="outline" onClick={() => setOutOfScope(r)}>
@@ -174,7 +214,12 @@ export function CoverageView({ projectId }: { projectId: string }) {
           </table>
         </div>
       ) : (
-        <EmptyState size="sm" icon={TickCircle} title="Nothing here" description={current === 'UNCOVERED' ? 'Every requirement is covered or out of scope.' : 'No requirement in this group.'} />
+        <EmptyState
+          size="sm"
+          icon={TickCircle}
+          title="Nothing here"
+          description={current === 'UNCOVERED' ? 'Every requirement is covered or out of scope.' : current === 'NO_CASE' ? 'Every covered requirement has at least one reviewed test case.' : 'No requirement in this group.'}
+        />
       )}
 
       {orphans.length ? (
@@ -196,6 +241,33 @@ export function CoverageView({ projectId }: { projectId: string }) {
 
       <OutOfScopeDialog projectId={projectId} specId={data.spec.id} requirement={outOfScope} onOpenChange={(open) => !open && setOutOfScope(null)} />
     </div>
+  );
+}
+
+/** A requirement's tests (test-plan spec §3.3): "3 cases · 2 passed", or a warning when none counts. */
+function TestsCell({ row }: { row: TraceabilityRow | null }) {
+  if (!row || row.design === 'N/A') return <span className="text-xs text-subtle-foreground">—</span>;
+  if (row.design === 'NONE') {
+    return <span className="inline-flex h-5 items-center gap-1 rounded-full border border-warning/30 bg-warning-subtle px-2 text-[11px] font-medium whitespace-nowrap text-warning-muted">No test case</span>;
+  }
+  return (
+    <span className="flex flex-col gap-1">
+      <span className="text-xs whitespace-nowrap text-muted-foreground">
+        {plural(row.caseIds.length, 'case')} · <span className="text-success-muted">{row.passed} passed</span>
+      </span>
+      {row.failed || row.blocked ? (
+        <span className="text-xs whitespace-nowrap text-danger-muted">
+          {row.failed ? `${row.failed} failed` : ''}
+          {row.failed && row.blocked ? ' · ' : ''}
+          {row.blocked ? `${row.blocked} blocked` : ''}
+        </span>
+      ) : null}
+      {row.design === 'PARTIAL' ? (
+        <span title="Some criteria of its items have no reviewed case" className="w-fit rounded-full border border-warning/30 px-1.5 text-[11px] text-warning-muted">
+          Partial
+        </span>
+      ) : null}
+    </span>
   );
 }
 
