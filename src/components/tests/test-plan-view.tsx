@@ -16,6 +16,7 @@ import { stepLabel } from '~/constants/steps';
 import { isRunning, useGenerateTestCases, useJob, useProject, useTestPlan } from '~/hooks/data';
 import { getErrorMessage, isApiError } from '~/lib/api-errors';
 import { plural } from '~/lib/format';
+import { playwrightCaseCount } from '~/lib/tests/playwright-export';
 import { cn } from '~/lib/utils';
 import type { GenerateTestCasesInput, TestScope } from '~/schemas/tests';
 import { apiClient } from '~/services/api';
@@ -87,6 +88,7 @@ export function TestPlanView({ projectId }: { projectId: string }) {
 
   if (!project || plan.isPending) return <Loading />;
   const noBacklog = !project.stats.items;
+  const e2eCount = data ? playwrightCaseCount(data.epics) : 0;
 
   return (
     <div className="flex flex-col">
@@ -105,7 +107,7 @@ export function TestPlanView({ projectId }: { projectId: string }) {
                     <ArrowDown2 className="size-3.5" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
+                <DropdownMenuContent align="end" className="w-64">
                   <DropdownMenuLabel>Reviewed cases, for QA</DropdownMenuLabel>
                   <DropdownMenuItem asChild>
                     <a href={apiClient.tests.csvUrl(projectId, 'en')} download>
@@ -117,6 +119,20 @@ export function TestPlanView({ projectId }: { projectId: string }) {
                       Cahier de recette CSV (français)
                     </a>
                   </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  {e2eCount ? (
+                    <DropdownMenuItem asChild className="flex-col items-start gap-0.5">
+                      <a href={apiClient.tests.playwrightUrl(projectId)} download>
+                        <span>Playwright skeletons (.zip)</span>
+                        <span className="text-xs text-subtle-foreground">{plural(e2eCount, 'automated E2E case', 'automated E2E cases')}, as test.fixme()</span>
+                      </a>
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem disabled className="flex-col items-start gap-0.5">
+                      <span>Playwright skeletons (.zip)</span>
+                      <span className="text-xs text-subtle-foreground">Review an automated E2E case first</span>
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
               <DraftMenu onDraft={draft} busy={drafting || generate.isPending} primary={!data.counts.cases} />

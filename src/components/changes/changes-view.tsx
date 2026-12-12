@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight2, MagicStar, Repeat, TickCircle } from 'iconsax-react';
+import { ArrowRight2, ClipboardTick, Danger, MagicStar, Repeat, TickCircle } from 'iconsax-react';
 import { toast } from 'sonner';
 import { JobProgress } from '~/components/project/job-progress';
 import { StepHeader } from '~/components/project/step-header';
@@ -18,7 +18,8 @@ import { Textarea } from '~/components/ui/textarea';
 import { isRunning, useApplyChanges, useChanges, useJob, usePrepareChanges, useProject, useSpecs } from '~/hooks/data';
 import type { ChangeKind } from '~/lib/spec-diff';
 import { getErrorMessage } from '~/lib/api-errors';
-import { formatDay, formatMoney, plural } from '~/lib/format';
+import { formatDay, formatMoney, percent, plural } from '~/lib/format';
+import { SCOPE_GROWTH_RATIO } from '~/lib/risk/signals';
 import { cn } from '~/lib/utils';
 import type { ChangeImpactDto, ChangeRowDto } from '~/types';
 import { PointsBadge, PriorityPill } from '~/components/backlog/pills';
@@ -110,7 +111,7 @@ function ChangesBody({ projectId, specId }: { projectId: string; specId: string 
       {data.applied ? (
         <p className="flex gap-2.5 rounded-xl border border-success/25 bg-success-subtle px-3.5 py-3 text-[13px] text-success-muted">
           <TickCircle className="mt-0.5 size-4 shrink-0" />
-          Version {data.to.version} is applied: the backlog is linked to it. Items it touched are marked “to check” in the backlog.
+          Version {data.to.version} is applied: the backlog is linked to it. Items it touched are marked “to check” in the backlog, their test cases in the test plan, and risks citing a changed requirement in the risk map.
         </p>
       ) : null}
 
@@ -166,7 +167,7 @@ function ChangesBody({ projectId, specId }: { projectId: string; specId: string 
                 onClick={async () => {
                   const ok = await confirm({
                     title: `Apply version ${data.to.version}?`,
-                    description: `${plural(data.prepared!.drafts.length, 'new item')}, ${plural(data.prepared!.reestimates.length, 'new estimate')}, ${plural(data.prepared!.descopeItemIds.length, 'item')} descoped. Version ${data.to.version} becomes the reference.`,
+                    description: `${plural(data.prepared!.drafts.length, 'new item')}, ${plural(data.prepared!.reestimates.length, 'new estimate')}, ${plural(data.prepared!.descopeItemIds.length, 'item')} descoped; ${plural(data.prepared!.testCasesToReview, 'test case')} and ${plural(data.prepared!.risksToReview, 'risk')} flagged to review. Version ${data.to.version} becomes the reference.`,
                     confirmLabel: 'Apply the changes',
                   });
                   if (ok) apply.mutate(undefined, { onSuccess: () => (toast.success(`Version ${data.to.version} applied`), router.push(`/projects/${projectId}/backlog`)) });
@@ -215,11 +216,15 @@ function ChangeRow({ row, data }: { row: ChangeRowDto; data: ChangeImpactDto }) 
       {row.impactedItemIds.length ? (
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           Touches:
-          {row.impactedItemIds.map((id) => (
-            <span key={id} className="rounded-md bg-fill-raised px-2 py-0.5">
-              {data.items[id]?.title ?? 'Item'} <span className="font-mono text-subtle-foreground">{data.items[id]?.points}</span>
-            </span>
-          ))}
+          {row.impactedItemIds.map((id) => {
+            const item = data.items[id];
+            return (
+              <span key={id} className="rounded-md bg-fill-raised px-2 py-0.5">
+                {item?.title ?? 'Item'} <span className="font-mono text-subtle-foreground">{item?.points}</span>
+                {item?.tests && !data.applied ? <span className="text-warning-muted"> + {plural(item.tests, 'test case')} to review</span> : null}
+              </span>
+            );
+          })}
         </p>
       ) : null}
     </li>
@@ -242,6 +247,8 @@ function Prepared({ data, currency }: { data: ChangeImpactDto; currency: string 
         <Delta label="Effort" value={d.personDays !== null ? `${sign(d.personDays)} days` : '—'} hint="person-days" />
         <Delta label="Cost" value={d.cost !== null ? `${d.cost > 0 ? '+' : ''}${formatMoney(d.cost, currency)}` : '—'} hint={d.cost !== null ? 'at the project’s day rate' : 'set a day rate on the project'} />
       </dl>
+
+      <ToReview p={p} version={data.to.version} />
 
       {p.drafts.length ? (
         <div className="flex flex-col gap-2">
@@ -292,6 +299,44 @@ function Prepared({ data, currency }: { data: ChangeImpactDto; currency: string 
         <Textarea readOnly value={p.summary} aria-label="Summary for the client" className="min-h-64 font-mono text-[12.5px] leading-relaxed" />
       </div>
     </div>
+  );
+}
+
+/**
+ * What applying flags beyond the backlog (test-plan spec §3.9): the test cases
+ * of the items it touches, the risks citing a changed or removed requirement,
+ * and the scope growth the risk map's `SCOPE_GROWTH` signal will read.
+ */
+function ToReview({ p, version }: { p: NonNullable<ChangeImpactDto['prepared']>; version: number }) {
+  const g = p.scopeGrowth;
+  const signals = g.cumulativeShare !== null && g.cumulativeShare >= SCOPE_GROWTH_RATIO;
+  const sign = (n: number) => (n > 0 ? `+${n}` : String(n));
+  return (
+    <ul className="flex flex-col divide-y overflow-hidden rounded-xl border text-[13px]" aria-label="To review after applying">
+      <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5">
+        <ClipboardTick className="size-4 shrink-0 text-brand-muted" />
+        <span className="text-foreground">Test cases to review: {p.testCasesToReview}</span>
+        <span className="text-subtle-foreground">{p.testCasesToReview ? 'cases of the touched items, flagged in the test plan' : 'no case of a touched item'}</span>
+      </li>
+      <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5">
+        <Danger className="size-4 shrink-0 text-brand-muted" />
+        <span className="text-foreground">Risks to review: {p.risksToReview}</span>
+        <span className="text-subtle-foreground">{p.risksToReview ? `they cite a changed or removed requirement; their codes follow version ${version}` : 'no risk cites a changed or removed requirement'}</span>
+      </li>
+      <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2.5">
+        <Repeat className="size-4 shrink-0 text-brand-muted" />
+        <span className="text-foreground">
+          Scope growth: {sign(g.net)} pt{g.share !== null ? ` (${sign(Math.round(g.share * 100))}% of ${g.pointsBefore} pt)` : ''}
+        </span>
+        <span className={cn(signals ? 'text-warning-muted' : 'text-subtle-foreground')}>
+          {g.cumulativeShare === null
+            ? 'no points to compare with'
+            : signals
+              ? `${percent(g.cumulativeShare)} across the applied versions: the risk map will flag scope growth`
+              : `${percent(g.cumulativeShare)} across the applied versions, under the ${percent(SCOPE_GROWTH_RATIO)} the risk map flags`}
+        </span>
+      </li>
+    </ul>
   );
 }
 

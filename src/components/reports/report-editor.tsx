@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Add, ArrowLeft2, CloseCircle, DocumentDownload, MagicStar, TickCircle, Warning2 } from 'iconsax-react';
+import { Add, ArrowLeft2, ArrowRight2, CloseCircle, DocumentDownload, MagicStar, TickCircle, Warning2 } from 'iconsax-react';
 import { toast } from 'sonner';
 import { SecretInput } from '~/components/forms/secret-input';
 import { JobProgress } from '~/components/project/job-progress';
@@ -12,9 +12,12 @@ import { Field, FieldDescription, FieldLabel } from '~/components/ui/field';
 import { Input } from '~/components/ui/input';
 import { Skeleton } from '~/components/ui/skeleton';
 import { Textarea } from '~/components/ui/textarea';
-import { isRunning, useJob, useReport, useReportPreview, useSaveReport, useSummarizeReport } from '~/hooks/data';
+import { isRunning, useJob, useReport, useReportPreview, useRiskMap, useSaveReport, useSummarizeReport, useTestPlan } from '~/hooks/data';
 import { getErrorMessage } from '~/lib/api-errors';
 import { formatDay } from '~/lib/format';
+import { autoIncludeRisks, hasReportRisks } from '~/lib/report/report-risks';
+import { isLiveRisk, LEVEL_RANK } from '~/lib/risk/risk-matrix';
+import { sprintTestStats } from '~/lib/tests/test-stats';
 import { cn } from '~/lib/utils';
 import { reportBody, type ReportInput } from '~/schemas/report';
 import { apiClient } from '~/services/api';
@@ -32,6 +35,8 @@ type Draft = {
   headline: string;
   summary: string;
   highlights: string[];
+  /** The risk page: null = automatic, true / false = forced (test-plan spec §3.8). */
+  includeRisks: boolean | null;
 };
 
 const draftOf = (r: SprintReportDto): Draft => ({
@@ -46,6 +51,7 @@ const draftOf = (r: SprintReportDto): Draft => ({
   headline: r.summary?.headline ?? '',
   summary: r.summary?.summary ?? '',
   highlights: r.summary?.highlights ?? [],
+  includeRisks: r.includeRisks,
 });
 
 const bodyOf = (d: Draft): ReportInput => ({
@@ -58,6 +64,7 @@ const bodyOf = (d: Draft): ReportInput => ({
   knownIssues: d.knownIssues,
   done: d.done,
   summary: d.headline.trim() || d.summary.trim() || d.highlights.some((h) => h.trim()) ? { headline: d.headline, summary: d.summary, highlights: d.highlights.filter((h) => h.trim()) } : null,
+  includeRisks: d.includeRisks,
 });
 
 /** One sprint's report: the details only the team knows, the words for the client, a live preview, the PDF. */
@@ -209,6 +216,10 @@ function ReportForm({ projectId, report }: { projectId: string; report: SprintRe
             </ul>
           </Card>
 
+          <TestsCard projectId={projectId} index={index} deliveredIds={report.items.filter((i) => draft.done[i.id]).map((i) => i.id)} />
+
+          <RiskPageCard projectId={projectId} value={draft.includeRisks} onChange={(v) => set('includeRisks', v)} />
+
           <Card
             title="For the client"
             description="A headline, a few sentences and the highlights, in plain words. Claude drafts them from what was done and your notes; edit freely."
@@ -326,6 +337,121 @@ function Card({ title, description, aside, children }: { title: string; descript
       </div>
       {children}
     </section>
+  );
+}
+
+/**
+ * What the report will show of the test plan (test-plan spec §3.5): the
+ * reviewed cases of the items ticked done, from their last result. Read-only:
+ * results are recorded in the test plan.
+ */
+function TestsCard({ projectId, index, deliveredIds }: { projectId: string; index: number; deliveredIds: string[] }) {
+  const plan = useTestPlan(projectId);
+  const link = (
+    <Button asChild variant="outline" size="sm">
+      <Link href={`/projects/${projectId}/tests?view=results&sprint=${index}`}>
+        Record results
+        <ArrowRight2 className="size-4" />
+      </Link>
+    </Button>
+  );
+  if (plan.isError) {
+    return (
+      <Card title="Tests" aside={link}>
+        <p className="text-[13px] text-destructive">{getErrorMessage(plan.error)}</p>
+      </Card>
+    );
+  }
+  if (!plan.data) {
+    return (
+      <Card title="Tests" aside={link}>
+        <Skeleton className="h-14 rounded-xl" />
+      </Card>
+    );
+  }
+  const cases = plan.data.epics.flatMap((e) => e.items.flatMap((i) => i.cases));
+  const stats = sprintTestStats(deliveredIds, cases);
+  const exit = plan.data.exit[index] ?? [];
+  const met = exit.filter((c) => c.met).length;
+  return (
+    <Card
+      title="Tests"
+      description={stats ? 'Reviewed test cases of the items done, from their last result. The report adds a tests page with the exit criteria and the Definition of Done.' : 'No reviewed test case on the items done: the report has no tests page.'}
+      aside={link}
+    >
+      {stats ? (
+        <>
+          <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <Stat label="Passed" value={`${stats.passed}/${stats.total}`} tone="text-success-muted" />
+            <Stat label="Failed" value={String(stats.failed)} tone={stats.failed ? 'text-danger-muted' : undefined} />
+            <Stat label="Blocked" value={String(stats.blocked)} tone={stats.blocked ? 'text-warning-muted' : undefined} />
+            <Stat label="Not run" value={String(stats.notRun)} />
+          </dl>
+          {exit.length ? (
+            <p className={cn('flex items-center gap-2 text-[13px]', met === exit.length ? 'text-success-muted' : 'text-warning-muted')}>
+              {met === exit.length ? <TickCircle className="size-4 shrink-0" /> : <Warning2 className="size-4 shrink-0" />}
+              Exit criteria: {met} of {exit.length} met
+            </p>
+          ) : null}
+        </>
+      ) : null}
+    </Card>
+  );
+}
+
+function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="flex flex-col gap-0.5 rounded-xl border bg-fill px-3 py-2">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className={cn('font-mono text-[15px] text-foreground', tone)}>{value}</dd>
+    </div>
+  );
+}
+
+const RISK_PAGE_OPTIONS: { value: boolean | null; label: string }[] = [
+  { value: null, label: 'Auto' },
+  { value: true, label: 'On' },
+  { value: false, label: 'Off' },
+];
+
+/** The risk page (test-plan spec §3.8): automatic, forced on or off, and what it will show. */
+function RiskPageCard({ projectId, value, onChange }: { projectId: string; value: boolean | null; onChange: (v: boolean | null) => void }) {
+  const map = useRiskMap(projectId);
+  const risks = map.data?.risks ?? [];
+  const high = risks.filter((r) => r.clientVisible && isLiveRisk(r.status) && LEVEL_RANK[r.level] >= LEVEL_RANK.HIGH).length;
+  const content = 'the heat map, what moved since the last snapshot, the main risks with their owner, the client’s open decisions and the risks that occurred';
+  const explain = (): string => {
+    if (value === false) return 'Not shown.';
+    if (value === null && !autoIncludeRisks(risks)) return 'Auto: not shown, as no open High or Critical risk is visible to the client.';
+    if (!hasReportRisks(risks)) return 'Nothing to show: no reviewed, client-visible risk is open or occurred.';
+    return value === null
+      ? `Auto: shown, as ${high} open High or Critical ${high === 1 ? 'risk is' : 'risks are'} visible to the client. It has ${content}.`
+      : `Shown, after the summary: ${content}.`;
+  };
+  return (
+    <Card title="Risk page" description="Reviewed, client-visible risks only.">
+      <div role="radiogroup" aria-label="Risk page" className="flex w-fit rounded-lg border bg-fill p-0.5">
+        {RISK_PAGE_OPTIONS.map((o) => (
+          <button
+            key={o.label}
+            type="button"
+            role="radio"
+            aria-checked={value === o.value}
+            onClick={() => onChange(o.value)}
+            className={cn('rounded-md px-3 py-1.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring/50', value === o.value ? 'bg-fill-raised text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      {map.isError ? (
+        <p className="text-[13px] text-destructive">{getErrorMessage(map.error)}</p>
+      ) : map.data ? (
+        <p className="text-[13px] text-muted-foreground">{explain()}</p>
+      ) : (
+        <Skeleton className="h-4 w-2/3" />
+      )}
+    </Card>
   );
 }
 

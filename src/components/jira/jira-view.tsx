@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { ArrowDown2, ArrowRotateRight, ExportSquare, InfoCircle, Link21, Send2, TickCircle, Warning2 } from 'iconsax-react';
+import Link from 'next/link';
+import { ArrowDown2, ArrowRotateRight, ClipboardTick, ExportSquare, InfoCircle, Link21, Send2, TickCircle, Warning2 } from 'iconsax-react';
 import { toast } from 'sonner';
 import { SecretInput } from '~/components/forms/secret-input';
 import { JobProgress } from '~/components/project/job-progress';
@@ -14,7 +15,21 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '~/components/ui
 import { Input } from '~/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Skeleton } from '~/components/ui/skeleton';
-import { isRunning, useConnectJira, useDisconnectJira, useJira, useJiraBoards, useJiraPreview, useJiraProjects, useJob, usePushToJira, useSetJiraTarget } from '~/hooks/data';
+import { Switch } from '~/components/ui/switch';
+import {
+  isRunning,
+  useConnectJira,
+  useDisconnectJira,
+  useJira,
+  useJiraBoards,
+  useJiraOptions,
+  useJiraPreview,
+  useJiraProjects,
+  useJob,
+  usePushToJira,
+  useSetJiraTarget,
+  useTestPlan,
+} from '~/hooks/data';
 import { getErrorMessage } from '~/lib/api-errors';
 import { plural } from '~/lib/format';
 import { cn } from '~/lib/utils';
@@ -39,7 +54,7 @@ export function JiraView({ projectId }: { projectId: string }) {
       <StepHeader
         step={stepLabel('jira')}
         title="Push to Jira"
-        description="Epics, stories and tasks with their acceptance criteria and points, then the sprints of the plan. Pushing again updates what changed: nothing is created twice, nothing is deleted."
+        description="Epics, stories and tasks with their acceptance criteria, reviewed test cases and points, then the sprints of the plan. Pushing again updates what changed: nothing is created twice, nothing is deleted."
       />
       {!jira.data ? (
         <Skeleton className="h-64 rounded-2xl" />
@@ -369,6 +384,7 @@ function PushSection({ projectId, conn, running }: { projectId: string; conn: Ji
       title="Preview"
       description={`What a push to ${conn.project!.key} would do now. The dry run checks access, issue types, fields and the board in Jira without changing anything.`}
     >
+      <TestCasesOption projectId={projectId} conn={conn} withoutTests={p.withoutTests} running={running} />
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Counts label="Epics" c={p.counts.epics} />
         <Counts label="Stories and tasks" c={p.counts.items} />
@@ -400,6 +416,56 @@ function PushSection({ projectId, conn, running }: { projectId: string; conn: Ji
         {!work ? <span className="text-[13px] text-subtle-foreground">Everything here is in Jira already. Pushing again re-creates issues deleted there.</span> : null}
       </div>
     </Section>
+  );
+}
+
+/**
+ * "Push test cases in descriptions" (test-plan spec §7.1): reviewed cases of
+ * active items go into a "Test cases" section of each issue. Flipping it
+ * changes those descriptions, so the preview counts the items as updates.
+ * Items with no reviewed case are an info line, never a blocker.
+ */
+function TestCasesOption({ projectId, conn, withoutTests, running }: { projectId: string; conn: JiraConnectionDto; withoutTests: number; running: boolean }) {
+  const options = useJiraOptions(projectId);
+  const plan = useTestPlan(projectId);
+  const on = options.isPending ? options.variables.pushTestCases : conn.pushTestCases;
+  const reviewed = plan.data?.counts.reviewed ?? null;
+
+  const toggle = (pushTestCases: boolean) =>
+    options.mutate(
+      { pushTestCases },
+      {
+        onSuccess: () => toast.success(pushTestCases ? 'Reviewed test cases go into the descriptions' : 'Test cases left out of the descriptions'),
+        onError: (err) => toast.error(getErrorMessage(err)),
+      },
+    );
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border bg-fill px-4 py-3">
+      <div className="flex items-start justify-between gap-4">
+        <label htmlFor="jira-push-tests" className="flex min-w-0 cursor-pointer flex-col gap-0.5">
+          <span className="flex items-center gap-2 text-[13px] text-foreground">
+            <ClipboardTick className="size-4 shrink-0 text-brand-muted" />
+            Push test cases in descriptions
+          </span>
+          <span className="text-xs text-subtle-foreground">
+            {on
+              ? `A “Test cases” section after the acceptance criteria: steps and expected result of ${reviewed === null ? 'each reviewed case' : plural(reviewed, 'reviewed case')}. Results stay here, in the test plan.`
+              : 'Off: descriptions carry the acceptance criteria only. The cases stay in the test plan and its CSV.'}
+          </span>
+        </label>
+        <Switch id="jira-push-tests" checked={on} onCheckedChange={toggle} disabled={options.isPending || running} />
+      </div>
+      {on && withoutTests ? (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+          <InfoCircle className="size-4 shrink-0 text-brand-muted" />
+          {plural(withoutTests, 'item has', 'items have')} no reviewed test case.
+          <Link href={`/projects/${projectId}/tests`} className="text-foreground underline-offset-4 hover:underline">
+            Open the test plan
+          </Link>
+        </p>
+      ) : null}
+    </div>
   );
 }
 
