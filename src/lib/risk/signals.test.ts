@@ -3,6 +3,7 @@ import { planSprints, type PlanWarning } from '../planner/planner';
 import {
   computeRiskSignals,
   planFacts,
+  scopeGrowth,
   signalStates,
   type ItemFact,
   type PlanFacts,
@@ -348,6 +349,20 @@ describe('SCOPE_GROWTH', () => {
       key: 'scope:v2',
       message: 'Scope growth not checked for v2: applied before this feature',
     });
+  });
+});
+
+describe('scopeGrowth', () => {
+  const delta = (net: number, pointsBefore: number) => ({ pointsAdded: net, pointsRemoved: 0, net, pointsBefore });
+
+  it('sums the net growth against the first version that stored its delta', () => {
+    expect(scopeGrowth([{ appliedDelta: null }, { appliedDelta: delta(6, 100) }, { appliedDelta: delta(4, 106) }])).toEqual({ net: 10, base: 100, ratio: 0.1 });
+  });
+
+  it('is null without a delta or with no points before', () => {
+    expect(scopeGrowth([])).toBeNull();
+    expect(scopeGrowth([{ appliedDelta: null }])).toBeNull();
+    expect(scopeGrowth([{ appliedDelta: delta(5, 0) }])).toBeNull();
   });
 });
 

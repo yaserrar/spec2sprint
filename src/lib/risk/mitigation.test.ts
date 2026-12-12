@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanConfig } from '../planner/planner';
-import { bufferPoints, isBacklogAction, mitigationItem, type MitigationInput } from './mitigation';
+import { bufferPoints, bufferRepin, isBacklogAction, mitigationItem, type MitigationInput } from './mitigation';
 
 const config: PlanConfig = { sprintWeeks: 2, startDate: '2027-01-04', focusFactor: 1, nonWorkingDays: [] };
 
@@ -103,5 +103,19 @@ describe('bufferPoints and isBacklogAction', () => {
       false,
       false,
     ]);
+  });
+});
+
+describe('bufferRepin', () => {
+  it('leaves a buffer already in the last sprint', () => {
+    expect(bufferRepin(9, 10)).toBeNull();
+  });
+
+  it('moves a buffer that pushed items into a new sprint to that last sprint', () => {
+    expect(bufferRepin(9, 11)).toBe(10);
+  });
+
+  it('does nothing without a sprint', () => {
+    expect(bufferRepin(undefined, 0)).toBeNull();
   });
 });

@@ -32,9 +32,19 @@ describe('computeCoverage', () => {
   it('exports a CSV that spreadsheets open safely', () => {
     const reqs = [req('a', { title: 'Pay, then "confirm"' })];
     const coverage = computeCoverage(reqs, [{ id: 'i1', title: '=SUM(A1)', status: 'ACTIVE', requirementIds: ['a'] }]);
-    const csv = coverageCsv(reqs, [{ id: 'i1', title: '=SUM(A1)' }], coverage, new Map([['a', [3, 4]]]));
-    expect(csv.split('\r\n')[1]).toBe(`A,FEATURE,Core,"Pay, then ""confirm""",3 4,Covered,'=SUM(A1),`);
+    const csv = coverageCsv(reqs, [{ id: 'i1', title: '=SUM(A1)' }], coverage, new Map([['a', [3, 4]]]), new Map());
+    expect(csv.split('\r\n')[1]).toBe(`A,FEATURE,Core,"Pay, then ""confirm""",3 4,Covered,'=SUM(A1),,0,0,0,None`);
     expect(csvField(null)).toBe('');
+  });
+
+  it('adds the test columns after the existing ones', () => {
+    const reqs = [req('a'), req('b', { status: 'OUT_OF_SCOPE', outOfScopeReason: 'Later' })];
+    const coverage = computeCoverage(reqs, [{ id: 'i1', title: 'Book', status: 'ACTIVE', requirementIds: ['a'] }]);
+    const tests = new Map([['a', { cases: 5, reviewed: 3, passed: 2, design: 'PARTIAL' as const }]]);
+    const [header, a, b] = coverageCsv(reqs, [{ id: 'i1', title: 'Book' }], coverage, new Map(), tests).split('\r\n');
+    expect(header).toBe('Code,Type,Module,Requirement,Pages,Status,Covered by,Reason out of scope,Test cases,Reviewed,Passed,Test design');
+    expect(a).toBe('A,FEATURE,Core,Requirement a,,Covered,Book,,5,3,2,Partial');
+    expect(b).toBe('B,FEATURE,Core,Requirement b,,Out of scope,,Later,0,0,0,N/A');
   });
 });
 
