@@ -13,7 +13,8 @@ import { getErrorMessage } from '~/lib/api-errors';
 import { cn } from '~/lib/utils';
 import type { RiskDocMode } from '~/schemas/risks';
 import type { Language } from '~/schemas/tests';
-import { saveFile, todayIso, useReturnFocus } from './risk-ui';
+import { saveFile, todayIso } from './risk-ui';
+import { useReturnFocus } from '~/hooks/use-return-focus';
 
 const PAGE_W = 1123;
 const PAGE_H = 794;
@@ -70,7 +71,7 @@ function Body({ projectId, kickoffFrozen }: { projectId: string; kickoffFrozen: 
             <DatePicker id="copil-date" value={date} onChange={(v) => setDate(v ?? todayIso())} clearable={false} />
           </Field>
         ) : null}
-        <Button className="ml-auto" onClick={download} loading={pdf.isPending}>
+        <Button className="ml-auto" onClick={download} loading={pdf.isPending} disabled={mode === 'kickoff' && kickoffFrozen}>
           <DocumentDownload className="size-4" />
           Download PDF
         </Button>

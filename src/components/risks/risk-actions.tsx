@@ -19,7 +19,8 @@ import { isBacklogAction, MITIGATION_EPIC_TITLE, mitigationItem } from '~/lib/ri
 import { actionToBacklogBody, riskActionBody, type RiskActionPatch } from '~/schemas/risks';
 import type { PlanConfig } from '~/lib/planner/planner';
 import type { EpicDto, RiskActionDto, RiskDto, TeamRoleDto } from '~/types';
-import { ownerText, useReturnFocus } from './risk-ui';
+import { ownerText } from './risk-ui';
+import { useReturnFocus } from '~/hooks/use-return-focus';
 
 const MAX_ACTIONS = 6;
 const onError = (e: unknown) => toast.error(getErrorMessage(e));
@@ -59,6 +60,16 @@ function ActionRow({ projectId, action, onToBacklog }: { projectId: string; acti
   const remove = useRemoveRiskAction(projectId);
   const [text, setText] = React.useState(action.text);
   const save = (body: RiskActionPatch) => update.mutate({ id: action.id, body }, { onError });
+  // The text last sent: Enter then blur save it once.
+  const sent = React.useRef(action.text);
+  const saveText = () => {
+    const next = text.trim();
+    if (!next) setText(action.text);
+    else if (next !== action.text && next !== sent.current) {
+      sent.current = next;
+      save({ text: next });
+    }
+  };
   const id = React.useId();
 
   return (
@@ -75,10 +86,13 @@ function ActionRow({ projectId, action, onToBacklog }: { projectId: string; acti
           aria-label="Action"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onBlur={() => {
-            const next = text.trim();
-            if (!next) setText(action.text);
-            else if (next !== action.text) save({ text: next });
+          onBlur={saveText}
+          onKeyDown={(e) => {
+            // The row sits in the risk sheet's form: Enter saves the action, it doesn't submit the risk.
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              saveText();
+            }
           }}
           className={action.done ? 'text-muted-foreground line-through' : undefined}
         />
@@ -265,7 +279,7 @@ function ToBacklogFields({
   const send = useActionToBacklog(projectId);
   const kind = isBacklogAction(action.kind) ? action.kind : 'TASK';
   const teamRoles = team.map((r) => r.role);
-  const prefill = mitigationItem({ risk: { code: risk.code, title: risk.title, owner: risk.owner }, action: { text: action.text, kind }, roles: teamRoles.length ? teamRoles : roles, team, config, lastSprintIndex });
+  const prefill = mitigationItem({ risk: { code: risk.code, title: risk.title, owner: risk.owner, shared: risk.clientVisible && risk.status !== 'DRAFT' }, action: { text: action.text, kind }, roles: teamRoles.length ? teamRoles : roles, team, config, lastSprintIndex });
 
   const [title, setTitle] = React.useState(prefill.title);
   const [role, setRole] = React.useState(roles.includes(prefill.role) ? prefill.role : (roles[0] ?? prefill.role));

@@ -23,7 +23,8 @@ import { cn } from '~/lib/utils';
 import { RISK_STATUS_LABEL, RISK_STATUSES, riskBody, riskPatch, type RiskPatch, type RiskScore, type RiskStatus } from '~/schemas/risks';
 import type { RiskDto } from '~/types';
 import { RiskActions } from './risk-actions';
-import { LevelPill, ownerText, SourceIcon, StatusPill, useReturnFocus } from './risk-ui';
+import { LevelPill, ownerText, SourceIcon, StatusPill } from './risk-ui';
+import { useReturnFocus } from '~/hooks/use-return-focus';
 
 type Draft = {
   title: string;

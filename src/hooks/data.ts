@@ -384,7 +384,7 @@ export const useRecordResults = (projectId: string) => {
               ...i,
               cases: i.cases.map((c) => {
                 const r = results.get(c.id);
-                return r ? { ...c, result: r.result, resultNote: r.note ?? null, defectKey: r.defectKey ?? null, resultSprint: body.sprintIndex } : c;
+                return r ? { ...c, result: r.result, resultNote: r.note ?? null, defectKey: r.defectKey ?? null, resultSprint: body.details ? c.resultSprint : body.sprintIndex } : c;
               }),
             })),
           })),
@@ -408,26 +408,29 @@ export const useRiskMap = (projectId: string, lang: Language = 'fr') =>
 /** Background job followed with useJob(…, 'RISKS'). */
 export const useGenerateRisks = (projectId: string) => useStartJob(projectId, 'RISKS', (body: GenerateRisksInput) => apiClient.risks.generate(projectId, body));
 
-/** Risk edits refetch everything under the project: an action added to the backlog changes the backlog and the plan too. */
-function useRiskMutation<V, R>(projectId: string, fn: (v: V) => Promise<R>, silent = false) {
+/**
+ * Risk edits refetch everything under the project: an action added to the backlog changes the backlog and the plan too.
+ * Silent: every caller shows its own error (a toast or a message in its form), so it isn't toasted twice.
+ */
+function useRiskMutation<V, R>(projectId: string, fn: (v: V) => Promise<R>) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, meta: { silent }, onSuccess: () => refreshProject(qc, projectId) });
+  return useMutation({ mutationFn: fn, meta: { silent: true }, onSuccess: () => refreshProject(qc, projectId) });
 }
 
-export const useCreateRisk = (projectId: string) => useRiskMutation(projectId, (body: RiskInput) => apiClient.risks.create(projectId, body), true);
+export const useCreateRisk = (projectId: string) => useRiskMutation(projectId, (body: RiskInput) => apiClient.risks.create(projectId, body));
 export const useAddSignals = (projectId: string) => useRiskMutation(projectId, (body: AddSignalsInput) => apiClient.risks.addSignals(projectId, body));
 export const useDismissSignal = (projectId: string) => useRiskMutation(projectId, (body: DismissSignalInput) => apiClient.risks.dismiss(projectId, body));
-export const useUpdateRisk = (projectId: string) => useRiskMutation(projectId, ({ id, body }: { id: string; body: RiskPatch }) => apiClient.risks.update(id, body), true);
+export const useUpdateRisk = (projectId: string) => useRiskMutation(projectId, ({ id, body }: { id: string; body: RiskPatch }) => apiClient.risks.update(id, body));
 export const useRemoveRisk = (projectId: string) => useRiskMutation(projectId, (id: string) => apiClient.risks.remove(id));
 export const useReviewRisks = (projectId: string) => useRiskMutation(projectId, (ids: string[]) => apiClient.risks.review(ids));
 export const useCreateRiskAction = (projectId: string) =>
-  useRiskMutation(projectId, ({ riskId, body }: { riskId: string; body: RiskActionInput }) => apiClient.risks.createAction(riskId, body), true);
+  useRiskMutation(projectId, ({ riskId, body }: { riskId: string; body: RiskActionInput }) => apiClient.risks.createAction(riskId, body));
 export const useUpdateRiskAction = (projectId: string) =>
-  useRiskMutation(projectId, ({ id, body }: { id: string; body: RiskActionPatch }) => apiClient.risks.updateAction(id, body), true);
+  useRiskMutation(projectId, ({ id, body }: { id: string; body: RiskActionPatch }) => apiClient.risks.updateAction(id, body));
 export const useRemoveRiskAction = (projectId: string) => useRiskMutation(projectId, (id: string) => apiClient.risks.removeAction(id));
 /** Creates the backlog item (refetches the backlog and the plan with the rest of the project). */
 export const useActionToBacklog = (projectId: string) =>
-  useRiskMutation(projectId, ({ id, body }: { id: string; body: ActionToBacklogInput }) => apiClient.risks.toBacklog(id, body), true);
+  useRiskMutation(projectId, ({ id, body }: { id: string; body: ActionToBacklogInput }) => apiClient.risks.toBacklog(id, body));
 export const useRiskBaseline = (projectId: string) => useRiskMutation(projectId, () => apiClient.risks.baseline(projectId));
 
 /** The client document as HTML, for the sandboxed preview (not stored). */
@@ -442,5 +445,5 @@ export const useRiskPreview = (projectId: string, query: { lang: Language; mode:
 /** Generates the client document: writes its snapshot and returns the PDF to download. */
 export const useRiskPdf = (projectId: string) => useRiskMutation(projectId, (body: RiskPdfInput) => apiClient.risks.generatePdf(projectId, body));
 
-/** A kickoff or COPIL document generated before, printed again from its snapshot. */
-export const useRiskSnapshotPdf = () => useMutation({ mutationFn: (snapshotId: string) => apiClient.risks.snapshotPdf(snapshotId) });
+/** A kickoff or COPIL document generated before, printed again from its snapshot. Silent: the Documents list toasts the error. */
+export const useRiskSnapshotPdf = () => useMutation({ mutationFn: (snapshotId: string) => apiClient.risks.snapshotPdf(snapshotId), meta: { silent: true } });

@@ -13,17 +13,22 @@ import { Input } from '~/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '~/components/ui/sheet';
 import { useCreateTestCase, useRemoveTestCase, useUpdateTestCase } from '~/hooks/data';
+import { useReturnFocus } from '~/hooks/use-return-focus';
 import { TEST_KIND_LABEL, TEST_KINDS, TEST_LEVEL_LABEL, TEST_LEVELS, TEST_MODE_LABEL, TEST_MODES, type Priority, type TestKind, type TestLevel, type TestMode } from '~/lib/ai-schemas';
 import { getErrorMessage } from '~/lib/api-errors';
 import { formatDateTime } from '~/lib/format';
 import { defaultPriority } from '~/lib/tests/test-cases';
+import type { RiskLevel } from '~/schemas/risks';
 import { createTestCaseBody, TEST_PRIORITIES, TEST_PRIORITY_LABEL, TEST_RESULT_LABEL, testCaseBody, type TestPriority } from '~/schemas/tests';
 import type { TestCaseDto } from '~/types';
 import { ReorderableList } from './reorderable-list';
 import { CaseStatusPill, ResultPill } from './test-pills';
 
-/** What the sheet needs of the case's item: its criteria (the picker) and the codes a non-functional case may cite. */
-export type CaseItem = { id: string; title: string; priority: Priority | null; acceptanceCriteria: string[]; requirementCodes: string[] };
+/**
+ * What the sheet needs of the case's item: its priority and tied risk level (a new case's default
+ * priority), its criteria (the picker) and the codes a non-functional case may cite.
+ */
+export type CaseItem = { id: string; title: string; priority: Priority | null; riskLevel: RiskLevel | null; acceptanceCriteria: string[]; requirementCodes: string[] };
 
 /** A new case, written by hand for an item, on one of its criteria or the whole item (null). */
 export type NewCase = { item: CaseItem; criterionIndex: number | null };
@@ -83,9 +88,18 @@ export function TestCaseSheet({
 }) {
   const open = Boolean((testCase && item) || newCase);
   const context = testCase ? item : (newCase?.item ?? null);
+  // Opened from state, not a trigger: focus goes back to the case's row (or the item's heading when the row is gone).
+  const lastCase = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (testCase) lastCase.current = testCase.id;
+  }, [testCase]);
+  const focus = useReturnFocus({
+    fallback: () =>
+      (lastCase.current ? document.querySelector<HTMLElement>(`[data-case-id="${CSS.escape(lastCase.current)}"]`) : null) ?? document.querySelector<HTMLElement>('[data-item-heading]'),
+  });
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="window w-full gap-0 p-0 sm:m-3 sm:h-[calc(100%-1.5rem)] sm:max-w-[640px] sm:rounded-2xl">
+      <SheetContent side="right" {...focus} className="window w-full gap-0 p-0 sm:m-3 sm:h-[calc(100%-1.5rem)] sm:max-w-[640px] sm:rounded-2xl">
         {open && context ? (
           <Body
             key={testCase?.id ?? `new-${context.id}-${newCase?.criterionIndex ?? WHOLE_ITEM}`}
@@ -128,7 +142,7 @@ function initialValues(item: CaseItem, testCase: TestCaseDto | null, criterionIn
     kind,
     level: 'API',
     mode: 'AUTOMATED',
-    priority: item.priority ? defaultPriority(item.priority, kind, null) : 'MEDIUM',
+    priority: item.priority ? defaultPriority(item.priority, kind, item.riskLevel) : 'MEDIUM',
     criterion: criterionIndex !== null ? String(criterionIndex) : WHOLE_ITEM,
     requirementCodes: [],
     preconditions: '',

@@ -11,7 +11,7 @@ import { CLIENT_OWNER } from '~/lib/risk/risk-labels';
 import { cn } from '~/lib/utils';
 import { RISK_LEVEL_LABEL, RISK_LEVELS, RISK_SOURCE_LABEL, RISK_SOURCES, RISK_STATUS_LABEL, RISK_STATUSES } from '~/schemas/risks';
 import type { RiskDto, RiskTrend } from '~/types';
-import type { CellFilter } from './heat-map';
+import type { CellCodes } from './heat-map';
 import { LevelPill, ownerText, SourceIcon, StatusPill, TrendMark } from './risk-ui';
 
 const ALL = '__all__';
@@ -19,7 +19,7 @@ const ALL = '__all__';
 type Filters = { level: string; category: string; owner: string; status: string; source: string; review: boolean };
 const NO_FILTERS: Filters = { level: ALL, category: ALL, owner: ALL, status: ALL, source: ALL, review: false };
 
-function matches(r: RiskDto, f: Filters, cell: CellFilter | null) {
+function matches(r: RiskDto, f: Filters, cell: CellCodes | null) {
   if (cell && !cell.codes.includes(r.code)) return false;
   if (f.level !== ALL && r.level !== f.level) return false;
   if (f.category !== ALL && r.category !== f.category) return false;
@@ -45,7 +45,8 @@ export function RiskRegister({
 }: {
   risks: RiskDto[];
   trend: Record<string, RiskTrend>;
-  cell: CellFilter | null;
+  /** The heat map cell filtered on, with its codes as they are now. */
+  cell: CellCodes | null;
   onClearCell: () => void;
   onOpen: (risk: RiskDto) => void;
   onAdd: () => void;

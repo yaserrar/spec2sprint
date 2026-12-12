@@ -4,18 +4,28 @@ import * as React from 'react';
 import { IMPACT_ANCHORS, PROBABILITY_ANCHORS } from '~/lib/risk/risk-matrix';
 import { cn } from '~/lib/utils';
 import { RISK_LEVEL_LABEL, RISK_LEVELS } from '~/schemas/risks';
+import type { RiskScore } from '~/schemas/risks';
 import type { HeatCell, RiskDto } from '~/types';
 import { LEVEL_TONE } from './risk-ui';
 
 export type HeatView = 'current' | 'residual';
 
-/** The register filter a cell sets: its risk codes, named after the cell. */
-export type CellFilter = { key: string; label: string; codes: string[] };
+/** The register filter a cell sets: the cell, not its codes, so it follows the register as risks move. */
+export type CellFilter = { view: HeatView; probability: RiskScore; impact: RiskScore };
+
+/** The filter the register applies now: the cell's name and its current risk codes. */
+export type CellCodes = { label: string; codes: string[] };
 
 const MAX_CODES = 4;
 const COLUMNS = 4;
 
-const cellKey = (view: HeatView, cell: HeatCell) => `${view}:${cell.probability}:${cell.impact}`;
+const cellKey = (view: HeatView, cell: { probability: RiskScore; impact: RiskScore }) => `${view}:${cell.probability}:${cell.impact}`;
+
+/** The filtered cell's current codes, from the heat map as it is now. */
+export function cellCodes(cells: { current: HeatCell[]; residual: HeatCell[] }, filter: CellFilter): CellCodes {
+  const cell = cells[filter.view].find((c) => c.probability === filter.probability && c.impact === filter.impact);
+  return { label: `P${filter.probability} · I${filter.impact}${filter.view === 'residual' ? ' (residual)' : ''}`, codes: cell?.codes ?? [] };
+}
 
 /**
  * The 4 × 4 heat map (test-plan spec §3.6, §8.2): probability up, impact to the
@@ -62,10 +72,10 @@ export function HeatMap({
     refs.current[target]?.focus();
   };
 
+  const filterKey = filter ? cellKey(filter.view, filter) : null;
   const select = (cell: HeatCell) => {
     if (!cell.codes.length) return;
-    const key = cellKey(view, cell);
-    onFilter(filter?.key === key ? null : { key, label: `P${cell.probability} · I${cell.impact}${view === 'residual' ? ' (residual)' : ''}`, codes: cell.codes });
+    onFilter(filterKey === cellKey(view, cell) ? null : { view, probability: cell.probability, impact: cell.impact });
   };
 
   return (
@@ -129,7 +139,7 @@ export function HeatMap({
                   {grid.slice(row * COLUMNS, row * COLUMNS + COLUMNS).map((cell, col) => {
                     const index = row * COLUMNS + col;
                     const key = cellKey(view, cell);
-                    const pressed = filter?.key === key;
+                    const pressed = filterKey === key;
                     const shown = cell.codes.slice(0, MAX_CODES);
                     const more = cell.codes.length - shown.length;
                     return (

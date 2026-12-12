@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { ArrowDown, ArrowUp, Cpu, Edit2, MagicStar, Minus } from 'iconsax-react';
 import { formatOwner } from '~/lib/risk/risk-labels';
 import { cn } from '~/lib/utils';
@@ -91,31 +90,4 @@ export function saveFile({ blob, fileName }: { blob: Blob; fileName: string }) {
   a.download = fileName;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-
-/**
- * Focus handling for the sheets and dialogs of this page, which open from
- * state rather than from a Radix trigger: Radix gives focus back only to its
- * own trigger (else to the body), so keyboard users would lose their place.
- * This gives it back to the control that opened it, when it's still there.
- * `focusFirst: false` focuses the panel itself instead of its first field, so
- * opening an existing risk doesn't select its title, ready to be typed over.
- */
-export function useReturnFocus({ focusFirst = true }: { focusFirst?: boolean } = {}) {
-  const opener = React.useRef<HTMLElement | null>(null);
-  return {
-    onOpenAutoFocus: (event: Event) => {
-      opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-      if (focusFirst) return;
-      event.preventDefault();
-      if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
-    },
-    onCloseAutoFocus: (event: Event) => {
-      const el = opener.current;
-      opener.current = null;
-      if (!el?.isConnected) return;
-      event.preventDefault();
-      el.focus();
-    },
-  };
 }

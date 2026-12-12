@@ -194,7 +194,8 @@ function CaseResult({ projectId, testCase, sprintIndex }: { projectId: string; t
   const [defectError, setDefectError] = React.useState<string | null>(null);
   const id = React.useId();
 
-  const send = (result: TestResult, values: { note: string; defect: string }) => {
+  /** `details`: only the note or the defect changed, so the run keeps its sprint and time. */
+  const send = (result: TestResult, values: { note: string; defect: string }, details = false) => {
     const key = values.defect.trim();
     let defectKey: string | undefined;
     if (flagged(result) && key) {
@@ -212,13 +213,17 @@ function CaseResult({ projectId, testCase, sprintIndex }: { projectId: string; t
       setDefect('');
     }
     const trimmed = values.note.trim();
-    record.mutate({ sprintIndex, results: [{ id: testCase.id, result, ...(flagged(result) && trimmed ? { note: trimmed } : {}), ...(defectKey ? { defectKey } : {}) }] });
+    record.mutate({
+      sprintIndex: details ? (testCase.resultSprint ?? sprintIndex) : sprintIndex,
+      details,
+      results: [{ id: testCase.id, result, ...(flagged(result) && trimmed ? { note: trimmed } : {}), ...(defectKey ? { defectKey } : {}) }],
+    });
   };
 
   const saveDetails = () => {
     setDefectError(null);
     if ((testCase.resultNote ?? '') === note.trim() && (testCase.defectKey ?? '') === defect.trim().toUpperCase()) return;
-    send(testCase.result, { note, defect });
+    send(testCase.result, { note, defect }, true);
   };
 
   const elsewhere = testCase.result !== 'NOT_RUN' && testCase.resultSprint !== null && testCase.resultSprint !== sprintIndex;

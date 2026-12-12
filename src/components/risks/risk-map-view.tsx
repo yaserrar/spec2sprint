@@ -22,9 +22,9 @@ import type { Language } from '~/schemas/tests';
 import { apiClient } from '~/services/api';
 import type { RiskDto, RiskMapDto } from '~/types';
 import { ClientDocumentSheet } from './client-document-sheet';
-import { HeatMap, type CellFilter, type HeatView } from './heat-map';
+import { cellCodes, HeatMap, type CellFilter, type HeatView } from './heat-map';
 import { RiskDocuments, RiskEvolution } from './risk-history';
-import { useReturnFocus } from './risk-ui';
+import { useReturnFocus } from '~/hooks/use-return-focus';
 import { RiskRegister } from './risk-register';
 import { RiskSheet } from './risk-sheet';
 import { SignalsStrip } from './signals-strip';
@@ -179,7 +179,7 @@ function Page({
           <div className="lg:sticky lg:top-2">
             <HeatMap cells={data.heatMap} view={view} onViewChange={setView} filter={cell} onFilter={setCell} occurred={occurred} onOpen={openRisk} />
           </div>
-          <RiskRegister risks={data.risks} trend={data.trend} cell={cell} onClearCell={() => setCell(null)} onOpen={openRisk} onAdd={() => (setOpenId(null), setCreating(true))} />
+          <RiskRegister risks={data.risks} trend={data.trend} cell={cell ? cellCodes(data.heatMap, cell) : null} onClearCell={() => setCell(null)} onOpen={openRisk} onAdd={() => (setOpenId(null), setCreating(true))} />
         </div>
       ) : running ? null : (
         <EmptyState

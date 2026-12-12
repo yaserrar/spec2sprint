@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { parseAsString, useQueryState } from 'nuqs';
-import { Add, ArrowLeft2, Eye, MagicStar, SearchNormal1, TickCircle, Warning2 } from 'iconsax-react';
+import { Add, ArrowLeft2, Eye, Filter, MagicStar, SearchNormal1, TickCircle, Warning2 } from 'iconsax-react';
 import { toast } from 'sonner';
 import { PriorityPill, RolePill } from '~/components/backlog/pills';
 import { confirm } from '~/components/shared/confirm-dialog';
@@ -11,6 +11,7 @@ import { EmptyState } from '~/components/shared/empty-state';
 import { Highlight } from '~/components/shared/highlight';
 import { Kbd } from '~/components/shared/kbd';
 import { Button } from '~/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '~/components/ui/select';
 import { useReviewTestCases } from '~/hooks/data';
 import { useHotkey } from '~/hooks/use-hotkey';
@@ -83,6 +84,7 @@ const caseItem = (item: TestPlanItemDto): CaseItem => ({
   id: item.id,
   title: item.title,
   priority: item.priority,
+  riskLevel: item.riskLevel,
   acceptanceCriteria: item.acceptanceCriteria,
   requirementCodes: item.requirementCodes,
 });
@@ -109,7 +111,52 @@ export function CasesView({ projectId, plan, onDraftItem, draftBusy }: { project
   const detail = selected ?? visible.find((i) => i.cases.length || draftable(i)) ?? visible[0] ?? null;
   const openCase = open ? (items.flatMap((i) => i.cases).find((c) => c.id === open.caseId) ?? null) : null;
   const openItem = openCase ? (items.find((i) => i.id === openCase.itemId) ?? null) : null;
-  const select = (id: string | null) => void setItemParam(id);
+  const active = (Object.keys(NO_FILTERS) as (keyof Filters)[]).filter((key) => key !== 'query' && filters[key] !== NO_FILTERS[key]).length;
+
+  // Narrow screens show the list or the detail: the pane that had focus is hidden, so focus moves to the
+  // one shown (the item's heading, or back to the item in the list), which screen readers then announce.
+  const pendingFocus = React.useRef<{ to: 'detail' } | { to: 'list'; itemId: string } | null>(null);
+  const select = (id: string | null) => {
+    pendingFocus.current = id ? { to: 'detail' } : selected ? { to: 'list', itemId: selected.id } : null;
+    void setItemParam(id);
+  };
+  React.useEffect(() => {
+    const target = pendingFocus.current;
+    pendingFocus.current = null;
+    if (!target) return;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused !== document.body && focused.offsetParent !== null) return;
+    const el =
+      target.to === 'detail' ? document.querySelector<HTMLElement>('[data-item-heading]') : document.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(target.itemId)}"]`);
+    el?.focus();
+  }, [itemParam]);
+
+  const filterControls = (className?: string) => (
+    <>
+      <FilterSelect className={className} label="Kind" value={filters.kind} onChange={(kind) => setFilters((f) => ({ ...f, kind }))} options={TEST_KINDS.map((k) => [k, TEST_KIND_LABEL[k]])} />
+      <FilterSelect className={className} label="Level" value={filters.level} onChange={(level) => setFilters((f) => ({ ...f, level }))} options={TEST_LEVELS.map((l) => [l, TEST_LEVEL_LABEL[l]])} />
+      <FilterSelect className={className} label="Mode" value={filters.mode} onChange={(mode) => setFilters((f) => ({ ...f, mode }))} options={TEST_MODES.map((m) => [m, TEST_MODE_LABEL[m]])} />
+      <FilterSelect className={className} label="Status" value={filters.status} onChange={(status) => setFilters((f) => ({ ...f, status }))} options={TEST_STATUSES.map((st) => [st, TEST_STATUS_LABEL[st]])} />
+      <FilterSelect className={className} label="Result" value={filters.result} onChange={(result) => setFilters((f) => ({ ...f, result }))} options={TEST_RESULTS.map((r) => [r, TEST_RESULT_LABEL[r]])} />
+      <FilterSelect
+        className={className}
+        label="Show"
+        value={filters.flag}
+        onChange={(flag) => setFilters((f) => ({ ...f, flag }))}
+        allLabel="Everything"
+        options={[
+          ['review', 'Needs review'],
+          ['uncovered', 'Criteria without case'],
+          ['unopened', 'Not opened'],
+        ]}
+      />
+      {filtering ? (
+        <Button size="sm" variant="ghost" className={className} onClick={() => setFilters(NO_FILTERS)}>
+          Clear
+        </Button>
+      ) : null}
+    </>
+  );
 
   return (
     <div className="flex flex-col">
@@ -129,30 +176,19 @@ export function CasesView({ projectId, plan, onDraftItem, draftBusy }: { project
             />
             {filters.query ? null : <Kbd className="pointer-events-none absolute right-2">/</Kbd>}
           </label>
-          {/* Narrow screens: the filters stay on one row that scrolls sideways, so the sticky bar is two rows high, not five. */}
-          <div className="-mx-1 flex w-[calc(100%+0.5rem)] scrollbar-none gap-2 overflow-x-auto px-1 py-1 sm:contents">
-            <FilterSelect label="Kind" value={filters.kind} onChange={(kind) => setFilters((f) => ({ ...f, kind }))} options={TEST_KINDS.map((k) => [k, TEST_KIND_LABEL[k]])} />
-            <FilterSelect label="Level" value={filters.level} onChange={(level) => setFilters((f) => ({ ...f, level }))} options={TEST_LEVELS.map((l) => [l, TEST_LEVEL_LABEL[l]])} />
-            <FilterSelect label="Mode" value={filters.mode} onChange={(mode) => setFilters((f) => ({ ...f, mode }))} options={TEST_MODES.map((m) => [m, TEST_MODE_LABEL[m]])} />
-            <FilterSelect label="Status" value={filters.status} onChange={(status) => setFilters((f) => ({ ...f, status }))} options={TEST_STATUSES.map((s) => [s, TEST_STATUS_LABEL[s]])} />
-            <FilterSelect label="Result" value={filters.result} onChange={(result) => setFilters((f) => ({ ...f, result }))} options={TEST_RESULTS.map((r) => [r, TEST_RESULT_LABEL[r]])} />
-            <FilterSelect
-              label="Show"
-              value={filters.flag}
-              onChange={(flag) => setFilters((f) => ({ ...f, flag }))}
-              allLabel="Everything"
-              options={[
-                ['review', 'Needs review'],
-                ['uncovered', 'Criteria without case'],
-                ['unopened', 'Not opened'],
-              ]}
-            />
-            {filtering ? (
-              <Button size="sm" variant="ghost" onClick={() => setFilters(NO_FILTERS)}>
-                Clear
+          {/* Narrow screens: the filters sit behind one button, so the sticky bar stays one row high and nothing scrolls sideways. */}
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button size="sm" variant="outline" className={cn('h-9 sm:hidden', active && 'border-brand-border text-foreground')}>
+                <Filter className="size-4" />
+                Filters{active ? ` · ${active}` : ''}
               </Button>
-            ) : null}
-          </div>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="flex w-[min(18rem,calc(100vw-2rem))] flex-col gap-2 p-3">
+              {filterControls('w-full')}
+            </PopoverContent>
+          </Popover>
+          <div className="hidden sm:contents">{filterControls()}</div>
         </div>
       </div>
 
@@ -168,7 +204,7 @@ export function CasesView({ projectId, plan, onDraftItem, draftBusy }: { project
               items={plan.noCriteria}
               onWrite={(item) =>
                 setAdding({
-                  item: { ...item, priority: null, acceptanceCriteria: [], requirementCodes: [] },
+                  item: { ...item, acceptanceCriteria: [], requirementCodes: [] },
                   criterionIndex: null,
                 })
               }
@@ -202,10 +238,24 @@ export function CasesView({ projectId, plan, onDraftItem, draftBusy }: { project
   );
 }
 
-function FilterSelect({ label, value, onChange, options, allLabel }: { label: string; value: string; onChange: (v: string) => void; options: string[][]; allLabel?: string }) {
+function FilterSelect({
+  label,
+  value,
+  onChange,
+  options,
+  allLabel,
+  className,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: string[][];
+  allLabel?: string;
+  className?: string;
+}) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className={cn('w-auto min-w-24 shrink-0', value !== ALL && 'border-brand-border text-foreground')} aria-label={label}>
+      <SelectTrigger className={cn('w-auto min-w-24 shrink-0', value !== ALL && 'border-brand-border text-foreground', className)} aria-label={label}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent position="popper">
@@ -279,6 +329,7 @@ function EpicList({
             <button
               type="button"
               onClick={() => onSelect(item.id)}
+              data-item-id={item.id}
               aria-current={item.id === current ? 'true' : undefined}
               className={cn(
                 'hover:bg-fill focus-visible:ring-ring/50 relative flex w-full items-start gap-2.5 px-3 py-2.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-inset',
@@ -338,7 +389,7 @@ function ItemFlags({ item }: { item: TestPlanItemDto }) {
   );
 }
 
-function NoCriteria({ projectId, items, onWrite }: { projectId: string; items: TestPlanDto['noCriteria']; onWrite: (item: { id: string; title: string }) => void }) {
+function NoCriteria({ projectId, items, onWrite }: { projectId: string; items: TestPlanDto['noCriteria']; onWrite: (item: TestPlanDto['noCriteria'][number]) => void }) {
   return (
     <section aria-label="No acceptance criteria" className="flex flex-col gap-2 rounded-xl border border-dashed p-3">
       <h2 className="text-foreground text-[13px] font-medium">No acceptance criteria</h2>
@@ -408,7 +459,9 @@ function ItemDetail({
             {item.isTemplate ? <span>Standard item</span> : null}
             {item.status === 'DESCOPED' ? <span className="text-warning-muted">Descoped: its cases leave the counts and exports</span> : null}
           </span>
-          <h2 className="text-foreground text-[16px] font-medium tracking-tight wrap-anywhere">{item.title}</h2>
+          <h2 data-item-heading tabIndex={-1} className="text-foreground focus-visible:ring-ring/50 rounded-sm text-[16px] font-medium tracking-tight wrap-anywhere outline-none focus-visible:ring-3">
+            {item.title}
+          </h2>
           {item.requirementCodes.length ? <p className="text-subtle-foreground font-mono text-xs">{item.requirementCodes.join(' ')}</p> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -491,6 +544,7 @@ function CaseList({ cases, query, onOpen }: { cases: TestCaseDto[]; query: strin
           <button
             type="button"
             onClick={() => onOpen(c)}
+            data-case-id={c.id}
             className="hover:bg-fill focus-visible:ring-ring/50 relative flex w-full flex-col gap-1.5 px-3 py-2.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-inset"
           >
             <span className="flex min-w-0 items-start gap-2">

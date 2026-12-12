@@ -26,7 +26,19 @@ export function ReorderableList<T extends { key: string }>({
   className?: string;
 }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+  const [dragging, setDragging] = React.useState(false);
+  // Escape cancels the move, not the sheet or dialog around the list: a dialog's Escape listener runs
+  // first (capture, on the document), so the key is marked handled before it gets there (on the window).
+  React.useEffect(() => {
+    if (!dragging) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') e.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
+  }, [dragging]);
   const onDragEnd = ({ active, over }: DragEndEvent) => {
+    setDragging(false);
     if (!over || active.id === over.id) return;
     const from = items.findIndex((i) => i.key === active.id);
     const to = items.findIndex((i) => i.key === over.id);
@@ -34,7 +46,7 @@ export function ReorderableList<T extends { key: string }>({
     onReorder(arrayMove(items, from, to));
   };
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={() => setDragging(true)} onDragEnd={onDragEnd} onDragCancel={() => setDragging(false)}>
       <SortableContext items={items.map((i) => i.key)} strategy={verticalListSortingStrategy}>
         <ol className={cn('relative flex flex-col gap-2', className)}>
           {items.map((item, index) => (
