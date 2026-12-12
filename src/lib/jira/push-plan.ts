@@ -1,4 +1,5 @@
-import { itemDescription, plainDescription } from './adf';
+import type { TestStatus } from '~/schemas/tests';
+import { itemDescription, plainDescription, type AdfTestCase } from './adf';
 
 /**
  * What a push to Jira does (spec §3.7), computed without the network: the
@@ -6,6 +7,8 @@ import { itemDescription, plainDescription } from './adf';
  * and the list of actions the preview shows and the push follows.
  */
 export type LocalEpic = { id: string; title: string; description: string };
+/** A test case of an item; only reviewed ones reach Jira (test-plan spec §7.1). */
+export type LocalTestCase = AdfTestCase & { status: TestStatus };
 export type LocalItem = {
   id: string;
   epicId: string;
@@ -20,6 +23,10 @@ export type LocalItem = {
   requirementCodes: string[];
   /** 0-based sprint in the current plan; null when not planned (descoped, or no plan). */
   sprintIndex: number | null;
+  /** Its test cases in display order, drafts included: `itemFields` keeps the reviewed ones. */
+  testCases: LocalTestCase[];
+  /** Codes of the risks whose mitigation action created this item (test-plan spec §3.8): `risk-R-04` labels. */
+  riskCodes: string[];
 };
 export type LocalSprint = { index: number; name: string; goal: string; start: string; end: string };
 
@@ -30,6 +37,8 @@ export type JiraTarget = {
   storyTypeId: string;
   taskTypeId: string;
   storyPointsFieldId: string | null;
+  /** `JiraConnection.pushTestCases`: write the "Test cases" section in item descriptions (test-plan spec §7.1). */
+  pushTestCases: boolean;
 };
 
 export type LocalType = 'EPIC' | 'ITEM' | 'SPRINT';
@@ -55,6 +64,7 @@ export function itemLabels(item: LocalItem): string[] {
     label(item.role),
     `priority-${item.priority.toLowerCase()}`,
     ...item.requirementCodes.map((c) => label(`req-${c}`)),
+    ...item.riskCodes.map((c) => label(`risk-${c}`)),
     ...(item.status === 'DESCOPED' ? [DESCOPED_LABEL] : []),
   ];
 }
@@ -69,12 +79,22 @@ export function epicFields(epic: LocalEpic, target: JiraTarget) {
   };
 }
 
+/**
+ * The cases written in the issue: reviewed ones of an active item, when the
+ * switch is on (test-plan spec §7.1). A draft or a result never changes the
+ * description, so it never changes the item's hash.
+ */
+export function pushedTestCases(item: LocalItem, target: JiraTarget): AdfTestCase[] {
+  if (!target.pushTestCases || item.status !== 'ACTIVE') return [];
+  return item.testCases.filter((tc) => tc.status === 'REVIEWED').map(({ code, title, level, mode, steps, expected }) => ({ code, title, level, mode, steps, expected }));
+}
+
 export function itemFields(item: LocalItem, target: JiraTarget, epicKey: string | null) {
   return {
     project: { key: target.projectKey },
     issuetype: { id: item.type === 'TASK' ? target.taskTypeId : target.storyTypeId },
     summary: summaryOf(item.title),
-    description: itemDescription(item),
+    description: itemDescription({ ...item, testCases: pushedTestCases(item, target) }),
     labels: itemLabels(item),
     ...(epicKey ? { parent: { key: epicKey } } : {}),
     ...(target.storyPointsFieldId ? { [target.storyPointsFieldId]: item.points } : {}),
