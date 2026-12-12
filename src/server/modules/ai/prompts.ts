@@ -1,9 +1,13 @@
-import { POINTS } from '~/lib/ai-schemas';
+import { ACTION_KINDS, POINTS, RISK_CATEGORIES, RISK_STRATEGIES } from '~/lib/ai-schemas';
 import { isContextModule } from '~/lib/backlog-draft';
+import { IMPACT_ANCHORS, IMPACT_DIMENSIONS, PROBABILITY_ANCHORS, RISK_SCALE } from '~/lib/risk/risk-matrix';
+import { CLIENT_OWNER, PROJECT_LEAD } from '~/lib/risk/risk-labels';
+import { CASE_LIMITS, MAX_E2E_PER_ITEM } from '~/lib/tests/test-cases';
+import { CITING_CATEGORIES, MAX_AI_RISKS, MAX_STEPS } from './checks';
 
 /** What the AI may give: 13 stays available by hand, but an AI item must fit a one-week sprint. */
 const ITEM_POINTS = POINTS.filter((p) => p <= 8);
-import type { BacklogInput, EstimateInput, ExtractInput, NameSprintsInput, ProjectContext, SprintSummaryInput } from './types';
+import type { BacklogInput, EstimateInput, ExtractInput, NameSprintsInput, ProjectContext, RisksInput, SprintSummaryInput, TestCasesInput } from './types';
 
 /**
  * Prompts for each AI step. The spec is client data: it is described as a
@@ -142,4 +146,106 @@ Write in ${language}, for a client who isn't technical: what they can now see or
 - highlights: three to five short lines (at most 110 characters each), each a result the client can try or
   notice. Technical work counts only through what it makes possible (faster, safer, ready for…).
 Never invent features that aren't in the list above.`;
+}
+
+/** One epic's test cases (test-plan spec §3.1, rules 2 and 4). */
+export function testCasesPrompt(input: TestCasesInput) {
+  const items = input.items
+    .map((i) => {
+      const criteria = i.acceptanceCriteria.map((c, n) => `  ${n + 1}. ${c}`).join('\n');
+      const reqs = i.requirements.map((r) => `  - [${r.code}] (${r.type}) ${r.text}`).join('\n') || '  (none)';
+      return `${i.ref} · ${i.type} · ${i.role} · ${i.title}
+${i.description.trim() ? `${i.description.trim()}\n` : ''}Acceptance criteria:
+${criteria}
+Requirements it covers:
+${reqs}`;
+    })
+    .join('\n\n');
+  return `${context(input.project)}
+
+Write the test cases of these backlog items, from the epic "${input.epic}". Each item has a ref (${input.items.map((i) => i.ref).join(', ')}): answer with one entry per ref.
+
+${items}
+${input.checkedCodes.length ? `\nAnother item of this epic already checks ${input.checkedCodes.join(', ')}: no NON_FUNCTIONAL case for these codes.\n` : ''}
+Rules:
+- For each acceptance criterion: exactly one MAIN case (criterion = its number as listed). Then at most one EDGE
+  or ERROR case for that criterion, only where it has limits, formats, states or external calls. At most
+  ${CASE_LIMITS.edgeOrError} EDGE / ERROR cases per item in all.
+- Per STORY: 1 or ${CASE_LIMITS.permission} PERMISSION cases when the feature is restricted to a role, an owner or a signed-in
+  user (anonymous user, wrong role, another user's resource, expired session). A TASK gets none unless it
+  exposes an endpoint. PERMISSION cases have criterion = null.
+- Per non-functional requirement (performance, security, accessibility) an item covers: one NON_FUNCTIONAL case
+  with criterion = null and requirementCodes = [its code], on one item of the epic only; at most
+  ${CASE_LIMITS.nonFunctional} per item. Only NON_FUNCTIONAL cases fill requirementCodes, and only with codes their item covers;
+  every other case has requirementCodes = [].
+- level and mode follow the test pyramid: business rules and calculations → UNIT; endpoints, permissions and
+  boundaries → API; at most ${MAX_E2E_PER_ITEM} E2E cases per item, for the main user journeys; look and feel, content and
+  anything costly to automate → E2E with mode MANUAL. UNIT cases are always AUTOMATED.
+- title: what the case checks, in a few words ("Rejects a slot in the past").
+- preconditions: the state before the first step ("A patient is signed in and has no appointment"), or "".
+- steps: 1 to ${MAX_STEPS}, one action per step.
+- expected: observable (a message, a status code, a stored value, a screen). Never "works as expected" or
+  "works correctly".
+- testData: the values to use, with the limits ("Amount: 500.00 (limit), 500.01 (over)"), or "".
+- Write in the language of the criteria. Never invent behaviour the criteria and the requirements don't state.`;
+}
+
+const anchorsText = (language: 'fr' | 'en') => {
+  const p = PROBABILITY_ANCHORS[language];
+  const i = IMPACT_ANCHORS[language];
+  const d = IMPACT_DIMENSIONS[language];
+  const probability = RISK_SCALE.map((n) => `  ${n}. ${p[n].label} (${p[n].range})`).join('\n');
+  const impact = RISK_SCALE.map((n) => `  ${n}. ${i[n].label}: ${d.delay}: ${i[n].delay} · ${d.effort}: ${i[n].effort} · ${d.scope}: ${i[n].scope} · ${d.legal}: ${i[n].legal}`).join('\n');
+  return `probability:\n${probability}\nimpact (the worst of its dimensions):\n${impact}`;
+};
+
+/** The risk map's drafted half (test-plan spec §3.7 b), with the anchors of §3.6 word for word. */
+export function risksPrompt(input: RisksInput) {
+  const language = input.language === 'fr' ? 'French' : 'English';
+  const reqs = input.requirements.map((r) => `- [${r.code}] (${r.type}, ${r.module}) ${r.title}: ${r.text}`).join('\n');
+  const epics = input.epics.map((e) => `- ${e.title}: ${e.items.map((i) => `${i.title} (${i.points} pts)`).join('; ') || '(no item)'}`).join('\n') || '(no backlog yet)';
+  const plan = input.plan
+    ? `${input.plan.sprints} sprints, ending ${input.plan.endDate}${input.plan.deadline ? `; deadline ${input.plan.deadline}` : '; no deadline set'}`
+    : 'not computed yet';
+  const team = input.team.map((t) => `${t.role} × ${t.people}`).join(', ') || 'not set yet';
+  const signals = input.signals.map((s) => `- (${s.category}) ${s.title}`).join('\n');
+  const owners = [...input.project.roles, PROJECT_LEAD, CLIENT_OWNER];
+  return `${context(input.project)}
+
+Draft the risks of this project that only a reading of the spec can find, for its risk map.
+
+Reviewed requirements:
+${reqs}
+
+Backlog:
+${epics}
+
+Plan: ${plan}. Team: ${team}.
+${signals ? `\nRisks code already found from the plan, the team and coverage: never repeat them.\n${signals}\n` : ''}
+Rating scales, word for word:
+${anchorsText(input.language)}
+
+Look for: ambiguous or contradictory requirements ("to be defined", "TBD", "à confirmer"), third-party
+integrations (payment, SMS, SSO, legacy systems, ERP), personal or health data, authentication and security,
+performance targets, offline and mobile constraints, data migration, and what the client must deliver.
+
+Rules:
+- 0 to ${MAX_AI_RISKS} risks, only ones grounded in the requirements or the facts above. No padding: an empty list is a
+  valid answer.
+- Each risk reads cause → event → consequence: cause ("Because the payment API sandbox is undocumented…"),
+  title (the event, short: "Payment provider sandbox not available"), consequence ("…integration may slip,
+  delaying go-live by 2 weeks").
+- category: one of ${RISK_CATEGORIES.join(', ')}.
+- relatedCodes: requirement codes listed above, only. ${CITING_CATEGORIES.join(', ')} risks cite
+  at least one.
+- Name a regulation (RGPD / GDPR, HDS for health data) only when the spec deals with that kind of data.
+- probability and impact: 1 to 4, from the scales above.
+- strategy: one of ${RISK_STRATEGIES.join(', ')}.
+- owner: exactly one of ${owners.join(', ')}.
+  Use ${CLIENT_OWNER} when the client must deliver something (content, access, a validation, a decision).
+- actions: 1 to 3, each with a kind: ${ACTION_KINDS.join(', ')}.
+  SPIKE: a short study; BUFFER: schedule margin; DECISION: for the steering committee; CONTRACT: a contract change.
+- indicator: the early-warning sign ("No sandbox credentials by sprint 2"). contingency: the fallback plan if it
+  happens.
+- Write every text in ${language}.`;
 }

@@ -6,10 +6,27 @@ import { query, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import type { z } from 'zod';
 import { logger } from '~/server/config/logger';
-import { checkDraft } from './checks';
-import { backlogDraftSchema, estimateSchema, extractionSchema, sprintNamesSchema, sprintSummarySchema } from '~/lib/ai-schemas';
+import { checkDraft, checkRisks, checkTestCases } from './checks';
+import {
+  backlogDraftSchema,
+  estimateSchema,
+  extractionSchema,
+  riskDraftSchema,
+  sprintNamesSchema,
+  sprintSummarySchema,
+  testCaseDraftSchema,
+} from '~/lib/ai-schemas';
 import { claudeEnv, claudeExecutable, explainClaudeError } from './claude-code.client';
-import { backlogPrompt, estimatePrompt, extractPrompt, nameSprintsPrompt, sprintSummaryPrompt, SYSTEM } from './prompts';
+import {
+  backlogPrompt,
+  estimatePrompt,
+  extractPrompt,
+  nameSprintsPrompt,
+  risksPrompt,
+  sprintSummaryPrompt,
+  SYSTEM,
+  testCasesPrompt,
+} from './prompts';
 import { AiError, type AiProvider } from './types';
 
 /**
@@ -146,6 +163,22 @@ export function createClaudeCodeProvider(config: { model: string | null }): AiPr
 
     async sprintSummary(input) {
       return structured(sprintSummarySchema, sprintSummaryPrompt(input), { maxTurns: 4 });
+    },
+
+    /** Test-plan spec §6.1: one epic, items chunked by 12; extra cases are clipped by the job, not refused. */
+    async draftTestCases(input) {
+      return structured(testCaseDraftSchema, testCasesPrompt(input), {
+        maxTurns: 4,
+        check: (value) => checkTestCases(value, input),
+      });
+    },
+
+    /** Test-plan spec §6.1: probability and impact are never refused (the job clamps them to 1–4). */
+    async draftRisks(input) {
+      return structured(riskDraftSchema, risksPrompt(input), {
+        maxTurns: 4,
+        check: (value) => checkRisks(value, input),
+      });
     },
   };
 }

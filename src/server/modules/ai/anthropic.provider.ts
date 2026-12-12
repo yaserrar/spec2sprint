@@ -3,9 +3,26 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import type { z } from 'zod';
 import { logger } from '~/server/config/logger';
-import { checkDraft } from './checks';
-import { backlogDraftSchema, estimateSchema, extractionSchema, sprintNamesSchema, sprintSummarySchema } from '~/lib/ai-schemas';
-import { backlogPrompt, estimatePrompt, extractPrompt, nameSprintsPrompt, sprintSummaryPrompt, SYSTEM } from './prompts';
+import { checkDraft, checkRisks, checkTestCases } from './checks';
+import {
+  backlogDraftSchema,
+  estimateSchema,
+  extractionSchema,
+  riskDraftSchema,
+  sprintNamesSchema,
+  sprintSummarySchema,
+  testCaseDraftSchema,
+} from '~/lib/ai-schemas';
+import {
+  backlogPrompt,
+  estimatePrompt,
+  extractPrompt,
+  nameSprintsPrompt,
+  risksPrompt,
+  sprintSummaryPrompt,
+  SYSTEM,
+  testCasesPrompt,
+} from './prompts';
 import { AiError, type AiProvider } from './types';
 
 /**
@@ -121,6 +138,22 @@ export function createAnthropicProvider(config: { apiKey: string; model: string 
 
     async sprintSummary(input) {
       return structured(sprintSummarySchema, [{ type: 'text', text: sprintSummaryPrompt(input) }], { effort: 'medium', maxTokens: 4_000 });
+    },
+
+    /** Test-plan spec §6.1: one epic, items chunked by 12; extra cases are clipped by the job, not refused. */
+    async draftTestCases(input) {
+      return structured(testCaseDraftSchema, [{ type: 'text', text: testCasesPrompt(input) }], {
+        effort: 'medium',
+        check: (value) => checkTestCases(value, input),
+      });
+    },
+
+    /** Test-plan spec §6.1: probability and impact are never refused (the job clamps them to 1–4). */
+    async draftRisks(input) {
+      return structured(riskDraftSchema, [{ type: 'text', text: risksPrompt(input) }], {
+        effort: 'high',
+        check: (value) => checkRisks(value, input),
+      });
     },
   };
 }

@@ -147,3 +147,57 @@ export const ACTION_KIND_LABEL: Record<ActionKind, string> = {
   DECISION: 'Decision needed',
   CONTRACT: 'Contract change',
 };
+
+/**
+ * One epic's test cases (test-plan spec §6.1), per item ref (`I1`, `I2`…).
+ * `criterion` is the 1-based number of the acceptance criterion as the prompt
+ * lists it (the job stores `criterion - 1` as `criterionIndex`); null for an
+ * item-wide case (permissions, non-functional). Priority, codes and positions
+ * are set by code, never by the model.
+ */
+export const draftTestCaseSchema = z.object({
+  criterion: z.number().int().nullable(),
+  kind: testKindSchema,
+  level: testLevelSchema,
+  mode: testModeSchema,
+  /** NON_FUNCTIONAL cases only: the requirement codes they check. */
+  requirementCodes: z.array(z.string()),
+  title: z.string(),
+  preconditions: z.string(),
+  steps: z.array(z.string()),
+  expected: z.string(),
+  testData: z.string(),
+});
+export type DraftTestCase = z.infer<typeof draftTestCaseSchema>;
+
+export const testCaseDraftSchema = z.object({
+  items: z.array(z.object({ ref: z.string(), cases: z.array(draftTestCaseSchema) })),
+});
+export type TestCaseDraft = z.infer<typeof testCaseDraftSchema>;
+
+/**
+ * Risks Claude finds in the spec (test-plan spec §6.1). Probability and
+ * impact are loose integers, as points are: the job clamps them to 1–4, so a
+ * stray 5 doesn't cost the one retry.
+ */
+export const draftRiskSchema = z.object({
+  category: riskCategorySchema,
+  title: z.string(),
+  cause: z.string(),
+  consequence: z.string(),
+  probability: z.number().int(),
+  impact: z.number().int(),
+  strategy: riskStrategySchema,
+  /** A team role, `project-lead` or `client`. */
+  owner: z.string(),
+  /** The early-warning sign. */
+  indicator: z.string(),
+  contingency: z.string(),
+  actions: z.array(z.object({ text: z.string(), kind: actionKindSchema })),
+  /** Requirement codes the risk comes from. */
+  relatedCodes: z.array(z.string()),
+});
+export type DraftRisk = z.infer<typeof draftRiskSchema>;
+
+export const riskDraftSchema = z.object({ risks: z.array(draftRiskSchema) });
+export type RiskDraft = z.infer<typeof riskDraftSchema>;

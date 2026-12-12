@@ -2,6 +2,7 @@ import 'server-only';
 import { POINTS, type BacklogDraft, type DraftItem, type ExtractedRequirement, type RequirementType } from '~/lib/ai-schemas';
 import { pdfPagesText } from '~/server/modules/specs/pdf';
 import { similarity } from '~/lib/spec-diff';
+import { fakeRisks, fakeTestCases } from './fake-drafts';
 import type { AiProvider, BacklogInput } from './types';
 
 /**
@@ -188,5 +189,16 @@ export const fakeProvider: AiProvider = {
         : `Sprint ${input.sprint.number} moved ${[...new Set(input.delivered.map((i) => i.epic))].slice(0, 3).join(', ')} forward. ${input.carried.length ? `${input.carried.length} item(s) move to the next sprint.` : 'Everything planned was delivered.'}`,
       highlights: (stories.length ? stories : input.delivered).slice(0, 4).map((i) => i.title),
     };
+  },
+
+  /** Test-plan spec §6.3: the drafters are pure (fake-drafts.ts); only the wait lives here. */
+  async draftTestCases(input) {
+    await sleep(STEP_MS);
+    return fakeTestCases(input);
+  },
+
+  async draftRisks(input) {
+    await sleep(STEP_MS);
+    return fakeRisks(input);
   },
 };
