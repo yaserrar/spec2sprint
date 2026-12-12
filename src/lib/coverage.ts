@@ -1,3 +1,5 @@
+import type { TestDesign } from '~/types';
+
 /**
  * Coverage (spec §3.6): every requirement must be covered by at least one
  * active item, or marked out of scope with a reason. Items that cover
@@ -60,17 +62,31 @@ export function csvField(value: string | number | null | undefined): string {
   return /[",\n\r;]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
+/** A requirement's test cases in the coverage CSV (test-plan spec §3.3). */
+export type CsvTests = { cases: number; reviewed: number; passed: number; design: TestDesign };
+
+const DESIGN_LABEL: Record<TestDesign, string> = { WRITTEN: 'Written', PARTIAL: 'Partial', NONE: 'None', 'N/A': 'N/A' };
+
+/**
+ * One row per requirement. The test columns come last (test-plan spec §3.3),
+ * so the columns of earlier exports keep their place; a requirement missing
+ * from `tests` has no case.
+ */
 export function coverageCsv(
   requirements: CoverageRequirement[],
   items: { id: string; title: string }[],
   coverage: Coverage,
   pages: Map<string, number[]>,
+  tests: Map<string, CsvTests>,
 ): string {
   const titles = new Map(items.map((i) => [i.id, i.title]));
   const byId = new Map(requirements.map((r) => [r.id, r]));
-  const lines = [['Code', 'Type', 'Module', 'Requirement', 'Pages', 'Status', 'Covered by', 'Reason out of scope'].join(',')];
+  const lines = [
+    ['Code', 'Type', 'Module', 'Requirement', 'Pages', 'Status', 'Covered by', 'Reason out of scope', 'Test cases', 'Reviewed', 'Passed', 'Test design'].join(','),
+  ];
   for (const row of coverage.rows) {
     const r = byId.get(row.requirementId)!;
+    const t = tests.get(r.id);
     lines.push(
       [
         r.code,
@@ -81,6 +97,10 @@ export function coverageCsv(
         row.status === 'COVERED' ? 'Covered' : row.status === 'UNCOVERED' ? 'Not covered' : 'Out of scope',
         row.itemIds.map((id) => titles.get(id)).join(' | '),
         r.outOfScopeReason ?? '',
+        t?.cases ?? 0,
+        t?.reviewed ?? 0,
+        t?.passed ?? 0,
+        DESIGN_LABEL[t?.design ?? (row.status === 'COVERED' ? 'NONE' : 'N/A')],
       ]
         .map(csvField)
         .join(','),

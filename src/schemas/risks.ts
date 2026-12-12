@@ -76,9 +76,15 @@ function residualRule(value: { residualProbability?: number | null; residualImpa
 export const riskBody = riskFields.superRefine(residualRule);
 export type RiskInput = z.input<typeof riskBody>;
 
-/** POST …/risks: a risk written by hand, one computed signal added to the register, or every NEW one. */
-export const addSignalBody = z.object({ signalKey: z.string().trim().min(1).max(80) });
-export const addAllSignalsBody = z.object({ signalKeys: z.literal('all-new') });
+/** GET …/risks: the language of the computed signals' text (test-plan spec §13, open question 1). */
+export const riskMapQuery = z.object({ lang: languageSchema.default('fr') });
+
+/**
+ * POST …/risks: a risk written by hand, one computed signal added to the register, or every NEW one.
+ * `language`: the computed text's language (French by default, test-plan spec §13, open question 1).
+ */
+export const addSignalBody = z.object({ signalKey: z.string().trim().min(1).max(80), language: languageSchema.default('fr') });
+export const addAllSignalsBody = z.object({ signalKeys: z.literal('all-new'), language: languageSchema.default('fr') });
 export const createRiskBody = z.union([addSignalBody, addAllSignalsBody, riskBody]);
 export type AddSignalsInput = z.input<typeof addSignalBody> | z.input<typeof addAllSignalsBody>;
 

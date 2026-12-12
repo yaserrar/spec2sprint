@@ -228,7 +228,8 @@ export type ChangeImpactDto = {
   to: SpecVersionDto;
   rows: ChangeRowDto[];
   counts: Record<ChangeKind, number>;
-  items: Record<string, { id: string; title: string; points: number; role: string; status: string }>;
+  /** `tests`: the item's test cases, to review when the item is impacted ("+ 4 test cases to review", test-plan spec §3.9). */
+  items: Record<string, { id: string; title: string; points: number; role: string; status: string; tests: number }>;
   /** Filled by "Prepare the changes" (AI): new items and new estimates. */
   prepared: {
     drafts: DraftedItemDto[];
@@ -246,6 +247,16 @@ export type ChangeImpactDto = {
       personDays: number | null;
       cost: number | null;
     };
+    /** Test cases of the active items applying flags (test-plan spec §3.9). */
+    testCasesToReview: number;
+    /** Risks citing a changed or removed requirement code. */
+    risksToReview: number;
+    /**
+     * The scope growth applying would add: this version's net points against the
+     * active points now, and the cumulative share the `SCOPE_GROWTH` signal reads
+     * after it (null without points to compare with).
+     */
+    scopeGrowth: { net: number; pointsBefore: number; share: number | null; cumulativeShare: number | null };
     summary: string;
   } | null;
   applied: boolean;

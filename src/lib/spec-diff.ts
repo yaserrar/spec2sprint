@@ -138,3 +138,31 @@ export function wordDiff(before: string, after: string): WordPart[] {
   while (j < b.length) push('add', b[j++]!);
   return parts;
 }
+
+/** One diff row as codes: the requirement's code in each version (null on the side it's missing from). */
+export type CodeChange = { kind: ChangeKind; before: string | null; after: string | null };
+
+/**
+ * Re-maps requirement codes a risk or a test case cites through the diff rows
+ * (test-plan spec §3.9): a code matching a row's `before` becomes its `after`,
+ * all at once, so swapped generated codes (REQ-007 ↔ REQ-009, paired by text)
+ * can't chain. A removed code is kept. Returns the codes, those whose
+ * requirement changed (new code) and those removed.
+ */
+export function remapCodes(codes: string[], changes: CodeChange[]): { codes: string[]; changed: string[]; removed: string[] } {
+  const byBefore = new Map<string, CodeChange>();
+  for (const c of changes) {
+    if (c.before && !byBefore.has(c.before.toUpperCase())) byBefore.set(c.before.toUpperCase(), c);
+  }
+  const out: string[] = [];
+  const changed: string[] = [];
+  const removed: string[] = [];
+  for (const code of codes) {
+    const change = byBefore.get(code.toUpperCase());
+    const next = change?.after ?? code;
+    if (change?.kind === 'CHANGED') changed.push(next);
+    if (change?.kind === 'REMOVED') removed.push(code);
+    if (!out.includes(next)) out.push(next);
+  }
+  return { codes: out, changed: [...new Set(changed)], removed: [...new Set(removed)] };
+}

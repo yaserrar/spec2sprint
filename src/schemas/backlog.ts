@@ -43,3 +43,16 @@ export const pinItemBody = z.object({ sprint: z.number().int().min(0).max(399).n
 /** Regenerating deletes reviewed work: without confirmLoss the API answers 409 CONFIRMATION_REQUIRED with the counts (test-plan spec §3.1). */
 export const generateBacklogBody = z.object({ confirmLoss: z.boolean().default(false) });
 export type GenerateBacklogInput = z.input<typeof generateBacklogBody>;
+
+/**
+ * `details` of that 409 (test-plan spec §3.1): what a regenerate would delete.
+ * Draft AI cases aren't counted: they can be drafted again. The counts
+ * overlap (a manual case can be reviewed and have a result).
+ */
+export const regenerateLossSchema = z.object({
+  reviewedCases: z.number().int().min(0),
+  manualCases: z.number().int().min(0),
+  casesWithResult: z.number().int().min(0),
+  linkedActions: z.number().int().min(0),
+});
+export type RegenerateLoss = z.infer<typeof regenerateLossSchema>;

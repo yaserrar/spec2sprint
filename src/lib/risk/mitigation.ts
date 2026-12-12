@@ -76,3 +76,14 @@ export function mitigationItem(input: MitigationInput): MitigationItem {
     pinnedSprint: action.kind === 'BUFFER' ? input.lastSprintIndex : null,
   };
 }
+
+/**
+ * Where a buffer goes once the plan was computed with it pinned to the old last
+ * sprint (test-plan spec §3.8): when it took that sprint's capacity and pushed
+ * other items into a new sprint, it moves to the new last sprint, so it stays
+ * at the end of the plan. Null when it's there already.
+ */
+export function bufferRepin(placedSprint: number | undefined, sprintCount: number): number | null {
+  const last = sprintCount - 1;
+  return last < 0 || placedSprint === last ? null : last;
+}

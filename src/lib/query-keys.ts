@@ -16,7 +16,8 @@ export const qk = {
   plan: (projectId: string) => ['projects', projectId, 'plan'] as const,
   coverage: (projectId: string) => ['projects', projectId, 'coverage'] as const,
   tests: (projectId: string) => ['projects', projectId, 'tests'] as const,
-  risks: (projectId: string) => ['projects', projectId, 'risks'] as const,
+  /** The risk map, per language of the computed signals' text. */
+  risks: (projectId: string, lang: Language) => ['projects', projectId, 'risks', lang] as const,
   riskPreview: (projectId: string, lang: Language, mode: RiskDocMode, date: string | null) => ['projects', projectId, 'risks', 'preview', lang, mode, date] as const,
   jira: (projectId: string) => ['projects', projectId, 'jira'] as const,
   reports: (projectId: string) => ['projects', projectId, 'reports'] as const,

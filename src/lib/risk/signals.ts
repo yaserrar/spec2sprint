@@ -109,6 +109,19 @@ export function planFacts(plan: Plan, config: Pick<PlanConfig, 'sprintWeeks' | '
   };
 }
 
+/**
+ * Net scope growth over the applied spec versions, against the active points
+ * before the first one that stored its delta (test-plan spec §3.7, `SCOPE_GROWTH`).
+ * Versions applied before this feature (no delta) are skipped. Null without a base.
+ */
+export function scopeGrowth(versions: { appliedDelta: ScopeDelta | null }[]): { net: number; base: number; ratio: number } | null {
+  const applied = versions.flatMap((v) => (v.appliedDelta ? [v.appliedDelta] : []));
+  const base = applied[0]?.pointsBefore ?? 0;
+  if (base <= 0) return null;
+  const net = applied.reduce((n, d) => n + d.net, 0);
+  return { net, base, ratio: net / base };
+}
+
 /** A role holding at least this share of the active points, alone, is a single point of failure. */
 export const BUS_FACTOR_SHARE = 0.15;
 export const BUS_FACTOR_SEVERE_SHARE = 0.4;
@@ -459,10 +472,9 @@ export function computeRiskSignals(
 
   // SCOPE_GROWTH
   const applied = facts.specVersions.filter((v) => v.appliedDelta !== null);
-  const base = applied[0]?.appliedDelta?.pointsBefore ?? 0;
-  if (base > 0) {
-    const net = applied.reduce((n, v) => n + v.appliedDelta!.net, 0);
-    const ratio = net / base;
+  const growth = scopeGrowth(facts.specVersions);
+  if (growth) {
+    const { net, base, ratio } = growth;
     if (ratio >= SCOPE_GROWTH_RATIO) {
       const pct = formatPercent(ratio, language);
       signals.push(
