@@ -357,8 +357,9 @@ function scalesPage(w: Words) {
       <div class="card">
         <div class="block-label">${esc(w.D.levelGrid)}</div>
         <table class="level-grid">
+          <caption class="dim">${esc(w.L.probability)} ↑ · ${esc(w.L.impact)} →</caption>
           <tbody>${grid}</tbody>
-          <tfoot><tr><td class="dim">${esc(w.L.probability)} ↑ · ${esc(w.L.impact)} →</td>${RISK_SCALE.map((i) => `<th class="mono">${i}</th>`).join('')}</tr></tfoot>
+          <tfoot><tr><td></td>${RISK_SCALE.map((i) => `<th class="mono">${i}</th>`).join('')}</tr></tfoot>
         </table>
       </div>
     </div>
@@ -613,7 +614,7 @@ table.grid-table { width: 100%; border-collapse: collapse; table-layout: fixed; 
 table.level-grid { border-collapse: separate; border-spacing: 1mm; table-layout: fixed; width: 100%; font-size: 8pt; margin: -1mm; }
 .level-grid td[class^="lvl-"] { height: 9mm; text-align: center; border-radius: 1.4mm; color: color-mix(in srgb, var(--lvl) 60%, white); background: color-mix(in srgb, var(--lvl) 22%, var(--panel)); border: 1px solid color-mix(in srgb, var(--lvl) 42%, transparent); }
 .level-grid th { width: 8mm; font-weight: 500; color: var(--muted); }
-.level-grid tfoot td { width: 36mm; font-size: 7pt; }
+.level-grid caption { caption-side: bottom; text-align: left; padding: 2mm 0 0 1mm; font-size: 7pt; }
 .level-grid tfoot th { width: auto; }
 .heat-grid { display: grid; grid-template-columns: 112mm minmax(0, 1fr); gap: 8mm; flex: 1; min-height: 0; align-items: start; }
 .heat-stack { display: grid; gap: 5mm; }
