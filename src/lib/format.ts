@@ -45,3 +45,21 @@ export function plural(n: number, word: string, many = `${word}s`): string {
 }
 
 export const percent = (ratio: number) => `${Math.round(ratio * 100)}%`;
+
+/** "1 jour ouvré", "3 working days": the number as is, for text in any language (`plural` formats it the English way). */
+export const countOf = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Codes in reading order, numbers compared as numbers: F-2 before F-10,
+ * RG-10.1 after F-10, TC-999 before TC-1000, R-99 before R-100.
+ */
+export const compareCodes = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+
+/** A name as a file-name part: "Café & Co." → "cafe-co"; "project" when nothing is left. */
+export const fileSlug = (name: string) =>
+  name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'project';
