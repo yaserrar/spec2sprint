@@ -15,6 +15,7 @@ import {
 } from '~/lib/ai-schemas';
 import { compareCodes } from '~/lib/format';
 import { riskDocModeSchema, riskSourceSchema, riskStatusSchema, snapshotKindSchema, type RiskLevel, type RiskScore } from '~/schemas/risks';
+import { snapshotLabel } from '~/lib/risk/risk-labels';
 import { languageSchema, testPrioritySchema, testResultSchema, testSourceSchema, testStatusSchema } from '~/schemas/tests';
 import type { DodDto, ItemDto, JobDto, RequirementDto, RiskActionDto, RiskDto, RiskSnapshotDto, SnapshotRisk, SpecStatus, SpecVersionDto, TestCaseDto } from '~/types';
 
@@ -273,13 +274,15 @@ export const snapshotRisks = (json: string): SnapshotRisk[] => parseJson(json, s
 const documentHead = zod.object({ language: languageSchema, mode: riskDocModeSchema });
 
 export function presentRiskSnapshot(row: RiskSnapshot): RiskSnapshotDto {
+  const kind = snapshotKindSchema.catch('SPRINT').parse(row.kind);
   return {
     id: row.id,
-    kind: snapshotKindSchema.catch('SPRINT').parse(row.kind),
+    kind,
     key: row.key,
     sprintIndex: row.sprintIndex,
     date: row.date,
-    label: row.label,
+    // The app is in English, whatever language the snapshot's document was in.
+    label: snapshotLabel({ kind, key: row.key, date: row.date }, 'en'),
     takenAt: row.takenAt.toISOString(),
     document: parseJson(row.docJson, documentHead.nullable(), null),
   };

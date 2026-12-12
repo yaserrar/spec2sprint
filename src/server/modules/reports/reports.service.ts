@@ -16,6 +16,7 @@ import { toIso } from '~/lib/planner/dates';
 import { accentOf, type ReportData, type ReportItem, type StoredReportData } from '~/lib/report/report-data';
 import { renderReportHtml } from '~/lib/report/report-html';
 import { reportRisks } from '~/lib/report/report-risks';
+import { snapshotLabel } from '~/lib/risk/risk-labels';
 import { levelOf } from '~/lib/risk/risk-matrix';
 import { previousSnapshot, toSnapshotRisk } from '~/lib/risk/trend';
 import { dodOrDefaults } from '~/lib/tests/dod';
@@ -135,7 +136,7 @@ async function outputsOf(projectId: string) {
   const [cases, risks, snapshots] = await Promise.all([
     prisma.testCase.findMany({ where: { projectId, item: { status: 'ACTIVE' } } }),
     prisma.risk.findMany({ where: { projectId, status: { not: 'DRAFT' } }, include: riskInclude }),
-    prisma.riskSnapshot.findMany({ where: { projectId }, select: { kind: true, key: true, date: true, label: true, risksJson: true } }),
+    prisma.riskSnapshot.findMany({ where: { projectId }, select: { kind: true, key: true, date: true, risksJson: true } }),
   ]);
   const bare = { levelOf, itemIds: new Set<string>(), sprintOf: () => null, coveringCases: 0 };
   const byItem = new Map<string, TestCaseDto[]>();
@@ -143,7 +144,7 @@ async function outputsOf(projectId: string) {
   return {
     casesOf: (itemId: string) => byItem.get(itemId) ?? [],
     risks: risks.map((row): SnapshotRisk => toSnapshotRisk(presentRisk(row, bare))),
-    snapshots: snapshots.map((row) => ({ kind: snapshotKindSchema.catch('SPRINT').parse(row.kind), key: row.key, date: row.date, label: row.label, risksJson: row.risksJson })),
+    snapshots: snapshots.map((row) => ({ kind: snapshotKindSchema.catch('SPRINT').parse(row.kind), key: row.key, date: row.date, risksJson: row.risksJson })),
   };
 }
 
@@ -209,7 +210,7 @@ function dataOf(ctx: Context, index: number, row: ReportRow | null, out: Outputs
     risks: reportRisks({
       include: row?.includeRisks ?? null,
       risks: out.risks,
-      previous: previous ? { label: previous.label, risks: snapshotRisks(previous.risksJson) } : null,
+      previous: previous ? { label: snapshotLabel(previous, f.language), risks: snapshotRisks(previous.risksJson) } : null,
       date: sprint.end,
       language: f.language,
     }),

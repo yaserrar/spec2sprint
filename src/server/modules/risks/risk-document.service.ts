@@ -10,6 +10,7 @@ import { htmlToPdf } from '~/server/modules/reports/pdf';
 import { toIso } from '~/lib/planner/dates';
 import { accentOf } from '~/lib/report/report-data';
 import { buildRiskDoc, renderRiskMapHtml, riskDocFileName, riskDocKey, riskDocLabel, type RiskDocData, type RiskDocRisk } from '~/lib/risk/risk-html';
+import { snapshotLabel } from '~/lib/risk/risk-labels';
 import { levelOf } from '~/lib/risk/risk-matrix';
 import { hasLaterSnapshot, isKickoffFrozen, sortSnapshots, toSnapshotRisk } from '~/lib/risk/trend';
 import { riskDocModeSchema, snapshotKindSchema, type RiskDocMode } from '~/schemas/risks';
@@ -39,7 +40,7 @@ async function gather(projectId: string, language: Language, mode: RiskDocMode, 
   if (!project) throw notFound('Project');
   const [rows, snapshots] = await Promise.all([
     prisma.risk.findMany({ where: { projectId, status: { not: 'DRAFT' } }, include: riskInclude }),
-    prisma.riskSnapshot.findMany({ where: { projectId }, select: { kind: true, key: true, date: true, label: true, risksJson: true } }),
+    prisma.riskSnapshot.findMany({ where: { projectId }, select: { kind: true, key: true, date: true, risksJson: true } }),
   ]);
   const bare = { levelOf, itemIds: new Set<string>(), sprintOf: () => null, coveringCases: 0 };
   const risks = rows.map((row): RiskDocRisk => {
@@ -52,7 +53,7 @@ async function gather(projectId: string, language: Language, mode: RiskDocMode, 
     date,
     project: { name: project.name, client: project.clientName, accent: accentOf(project.accentColor) },
     risks,
-    snapshots: snapshots.map((s) => ({ kind: snapshotKindSchema.catch('SPRINT').parse(s.kind), key: s.key, date: s.date, label: s.label, risks: snapshotRisks(s.risksJson) })),
+    snapshots: snapshots.map((s) => ({ kind: snapshotKindSchema.catch('SPRINT').parse(s.kind), key: s.key, date: s.date, risks: snapshotRisks(s.risksJson) })),
     generatedAt: new Date().toISOString(),
   });
 }
@@ -78,14 +79,14 @@ export const riskDocumentService = {
   async generatePdf(projectId: string, input: { lang: Language; mode: RiskDocMode; date?: string }) {
     const date = dateOf(input.mode, input.date);
     const key = riskDocKey(input.mode, date);
-    const refs = (await prisma.riskSnapshot.findMany({ where: { projectId }, select: { kind: true, key: true, date: true, label: true } })).map((s) => ({
+    const refs = (await prisma.riskSnapshot.findMany({ where: { projectId }, select: { kind: true, key: true, date: true } })).map((s) => ({
       ...s,
       kind: snapshotKindSchema.catch('SPRINT').parse(s.kind),
     }));
     if (input.mode === 'kickoff' && isKickoffFrozen(refs)) throw notReady(KICKOFF_FROZEN);
     if (hasLaterSnapshot(refs, key, date)) {
       const latest = sortSnapshots(refs).at(-1)!;
-      throw notReady(`A later snapshot exists (${latest.label}, ${latest.date}): date the COPIL on or after it.`);
+      throw notReady(`A later snapshot exists (${snapshotLabel(latest, 'en')}, ${latest.date}): date the COPIL on or after it.`);
     }
 
     const data = await gather(projectId, input.lang, input.mode, date);

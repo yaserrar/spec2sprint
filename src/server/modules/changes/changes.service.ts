@@ -122,7 +122,7 @@ export const changesService = {
     });
     const items = Object.fromEntries(itemRows.map(({ _count, ...i }) => [i.id, { ...i, tests: _count.testCases }]));
     const stored = parseJson(spec.diffJson, preparedSchema, null as unknown as Prepared);
-    const prepared = stored && stored.basis === basisOf(before, after) && !spec.appliedAt ? await this.delta(spec.projectId, stored, spec.project, rows) : null;
+    const prepared = stored && stored.basis === basisOf(before, after) && !spec.appliedAt ? await this.delta(spec.projectId, stored, spec.project, rows, base.version) : null;
     if (prepared) {
       prepared.summary = changeSummary({ project: spec.project, from: base.version, to: spec.version, rows, delta: prepared.delta });
     }
@@ -147,6 +147,7 @@ export const changesService = {
     prepared: Prepared,
     project: { dayRate: number | null; currency: string; name: string },
     rows: ChangeRowDto[],
+    baseVersion: number,
   ): Promise<NonNullable<ChangeImpactDto['prepared']>> {
     const full = await prisma.project.findUniqueOrThrow({
       where: { id: projectId },
@@ -223,7 +224,7 @@ export const changesService = {
     ]);
     // What apply flags: the cases of flagged items, and non-functional cases citing a changed or removed code.
     const citesChange = (json: string) => {
-      const remap = remapCodes(parseJson(json, stringList, []), changes);
+      const remap = remapCodes(parseJson(json, stringList, []), changes, baseVersion);
       return remap.changed.length + remap.removed.length > 0;
     };
     const flaggedItems = new Set(flagged);
@@ -348,7 +349,7 @@ export const changesService = {
     const afterByCode = new Map(after.map((r) => [r.code.toUpperCase(), r.id]));
     const changes = codeChanges(rows);
     // What applying does to the active points, for SCOPE_GROWTH (test-plan spec §3.9).
-    const { delta, scopeGrowth: growth } = await this.delta(spec.projectId, stored, spec.project, rows);
+    const { delta, scopeGrowth: growth } = await this.delta(spec.projectId, stored, spec.project, rows, base.version);
     const appliedDelta: AppliedDelta = { pointsAdded: delta.pointsAdded, pointsRemoved: delta.pointsRemoved, net: delta.net, pointsBefore: growth.pointsBefore };
 
     await prisma.$transaction(async (tx) => {
@@ -356,7 +357,7 @@ export const changesService = {
       const risks = await tx.risk.findMany({ where: { projectId: spec.projectId }, select: { id: true, relatedCodes: true } });
       for (const risk of risks) {
         const codes = parseJson(risk.relatedCodes, stringList, []);
-        const remap = remapCodes(codes, changes);
+        const remap = remapCodes(codes, changes, base.version);
         const notes = codeNotes(remap, spec.version);
         if (!notes.length && remap.codes.join('\n') === codes.join('\n')) continue;
         await tx.risk.update({
@@ -367,7 +368,7 @@ export const changesService = {
       const citing = await tx.testCase.findMany({ where: { projectId: spec.projectId, requirementCodes: { not: '[]' } }, select: { id: true, requirementCodes: true } });
       for (const testCase of citing) {
         const codes = parseJson(testCase.requirementCodes, stringList, []);
-        const remap = remapCodes(codes, changes);
+        const remap = remapCodes(codes, changes, base.version);
         const notes = codeNotes(remap, spec.version);
         if (!notes.length && remap.codes.join('\n') === codes.join('\n')) continue;
         await tx.testCase.update({

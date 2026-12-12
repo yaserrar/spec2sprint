@@ -76,12 +76,16 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Waits for a background job to end; returns it. */
 async function finish(projectId, job) {
+  const latest = await settle(projectId, job);
+  if (latest.status === 'FAILED') throw new Abort(`Job ${job.kind} failed: ${latest.error}`);
+  return latest;
+}
+
+/** Waits for a background job to end, failed or not; returns it. */
+async function settle(projectId, job) {
   for (let i = 0; i < 600; i++) {
     const { job: latest } = await get(`/projects/${projectId}/jobs?kind=${job.kind}`);
-    if (latest && latest.id === job.id && (latest.status === 'SUCCEEDED' || latest.status === 'FAILED')) {
-      if (latest.status === 'FAILED') throw new Abort(`Job ${job.kind} failed: ${latest.error}`);
-      return latest;
-    }
+    if (latest && latest.id === job.id && (latest.status === 'SUCCEEDED' || latest.status === 'FAILED')) return latest;
     await pause(100);
   }
   throw new Abort(`Job ${job.kind} did not finish in 60 s`);
@@ -344,6 +348,16 @@ async function point3(ctx) {
   plan = await testPlan(ctx);
   const failed = allCases(plan).find((c) => c.id === failing.id);
   check('a failure keeps its note and defect key', failed.result === 'FAILED' && failed.defectKey === 'SCRUM-88' && failed.resultSprint === 0, failed.defectKey);
+  // Fixing the note or the defect later, from another sprint's view, doesn't move the run.
+  await post('/test-cases/results', { sprintIndex: 1, details: true, results: [{ id: failing.id, result: 'FAILED', note: 'Slot accepted, no message', defectKey: 'SCRUM-89' }] });
+  const fixed = allCases(await testPlan(ctx)).find((c) => c.id === failing.id);
+  check(
+    'a note or defect fix keeps the run’s sprint and time',
+    fixed.defectKey === 'SCRUM-89' && fixed.resultNote === 'Slot accepted, no message' && fixed.resultSprint === 0 && fixed.resultAt === failed.resultAt,
+    { resultSprint: fixed.resultSprint, resultAt: fixed.resultAt },
+  );
+  const stale = await call('POST', '/test-cases/results', { sprintIndex: 0, details: true, results: [{ id: rest[0].id, result: 'FAILED', note: 'x' }] });
+  check('a details fix on a case whose result changed is refused (422)', stale.status === 422, stale.status);
 
   const coverage = await get(`/projects/${ctx.projectId}/coverage`);
   must('coverage has traceability', coverage.traceability !== null);
@@ -471,6 +485,14 @@ async function point5(ctx) {
   const bufferItem = await post(`/risk-actions/${buffer.id}/to-backlog`, { epicId: null, role: role.role, points, title: `Buffer: ${deadline.title}` });
   const twice = await call('POST', `/risk-actions/${buffer.id}/to-backlog`, { epicId: null, role: role.role, points, title: 'Again' });
   check('an action already in the backlog is refused (409)', twice.status === 409, twice.status);
+  // A double click: two requests at once make one item, the other is refused and leaves nothing behind.
+  const task = await post(`/risks/${spikeRisk.id}/actions`, { text: 'Write the sandbox contract tests', kind: 'TASK', dueDate: null });
+  const title = 'Task: write the sandbox contract tests';
+  const both = await Promise.all([1, 2].map(() => call('POST', `/risk-actions/${task.id}/to-backlog`, { epicId: null, role: 'backend', points: 2, title })));
+  const made = (await get(`/projects/${ctx.projectId}/backlog`)).epics.flatMap((e) => e.items).filter((i) => i.title === title);
+  check('two "Add to backlog" at once make one item', made.length === 1 && both.map((r) => r.status).sort().join() === '200,409', { items: made.length, statuses: both.map((r) => r.status) });
+  for (const i of made) await ok('DELETE', `/items/${i.id}`);
+  await ok('DELETE', `/risk-actions/${task.id}`);
 
   const backlog = await get(`/projects/${ctx.projectId}/backlog`);
   const mitigation = backlog.epics.find((e) => e.title === 'Risk mitigation');
@@ -487,6 +509,17 @@ async function point5(ctx) {
   const tests = await testPlan(ctx);
   check('mitigation items stay out of the test plan’s "missing" scope', allItems(tests).filter((i) => i.riskCode).every((i) => i.cases.length === 0));
   map = await riskMap(ctx);
+  // Risk-based testing (test-plan spec §3.1): each item carries the highest level of the open risks tied to it,
+  // which a case written by hand takes its default priority from.
+  const RANK = { LOW: 0, MODERATE: 1, HIGH: 2, CRITICAL: 3 };
+  const tiedLevel = (itemId) =>
+    map.risks
+      .filter((r) => (r.status === 'OPEN' || r.status === 'MITIGATING') && (r.relatedItemIds.includes(itemId) || r.actions.some((a) => a.item?.id === itemId)))
+      .map((r) => r.level)
+      .sort((a, b) => RANK[b] - RANK[a])[0] ?? null;
+  const levels = allItems(tests).map((i) => [i.riskLevel, tiedLevel(i.id)]);
+  check('test plan items carry the level of their open tied risks', levels.every(([a, b]) => a === b), levels.filter(([a, b]) => a !== b));
+  info(`${levels.filter(([a]) => a !== null).length} items tied to an open risk`);
   const linked = map.risks.flatMap((r) => r.actions).filter((a) => a.item);
   check('the actions show their items', linked.length === 2, linked.map((a) => a.item.title));
   ctx.spike = { itemId: spikeItem.itemId, riskCode: spikeRisk.code, actionId: spike.id };
@@ -862,7 +895,9 @@ async function point9(ctx) {
 
   const date2 = addDays(date1, 28);
   const preview2 = await previewOf(`/projects/${id}/risks/preview?lang=fr&mode=copil&date=${date2}`);
-  check(`the second COPIL compares against the first ("${first.label}"), not a sprint snapshot`, preview2.includes(esc(`Depuis : ${first.label}`)));
+  // In the document's language (French here), not the one the first COPIL was made in (English).
+  const firstFr = `COPIL du ${date1.split('-').reverse().join('/')}`;
+  check(`the second COPIL compares against the first ("${firstFr}"), not a sprint snapshot`, preview2.includes(esc(`Depuis : ${firstFr}`)));
   const copil2 = await printed('POST', `/projects/${id}/risks/pdf`, { lang: 'fr', mode: 'copil', date: date2 }, `risk-map-copil-${date2}-fr.pdf`);
   check('the second COPIL document prints, as many pages as its preview', copil2.pages === htmlPages(preview2), `${copil2.pages} pages, preview ${htmlPages(preview2)}`);
   map = await riskMap(ctx);
@@ -946,6 +981,13 @@ async function point11(ctx) {
   const asked = await call('POST', `/projects/${ctx.projectId}/backlog/generate`, {});
   check('without confirmation: 409 CONFIRMATION_REQUIRED', asked.status === 409 && asked.data.code === 'CONFIRMATION_REQUIRED', asked.data.message);
   check('with the counts', JSON.stringify(asked.data.details) === JSON.stringify(expected), { details: asked.data.details, expected });
+
+  // Work done while the AI drafts (here a case written by hand) isn't deleted on the earlier confirmation.
+  const raced = await post(`/projects/${ctx.projectId}/backlog/generate`, { confirmLoss: true });
+  const late = await post('/test-cases', manualCase(allItems(plan).find(draftable).id, 'Refuses a slot added during the regenerate', null));
+  const stopped = await settle(ctx.projectId, raced);
+  const kept = allCases(await testPlan(ctx)).some((c) => c.id === late.id);
+  check('work added while the backlog is drafted stops the regenerate', stopped.status === 'FAILED' && /generate again to confirm/.test(stopped.error ?? '') && kept, { status: stopped.status, error: stopped.error, kept });
 
   const job = await post(`/projects/${ctx.projectId}/backlog/generate`, { confirmLoss: true });
   await finish(ctx.projectId, job);

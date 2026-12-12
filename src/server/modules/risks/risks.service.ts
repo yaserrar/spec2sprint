@@ -608,7 +608,7 @@ export const risksService = {
     }
     const teamRoles = gathered.team.map((t) => t.role);
     const prefill = mitigationItem({
-      risk: { code: risk.code, title: risk.title, owner: risk.owner },
+      risk: { code: risk.code, title: risk.title, owner: risk.owner, shared: risk.clientVisible && risk.status !== 'DRAFT' },
       action: { text: action.text, kind },
       roles: teamRoles.length ? teamRoles : gathered.roles,
       team: gathered.team,
@@ -644,7 +644,9 @@ export const risksService = {
           position: (last._max.position ?? -1) + 1,
         },
       });
-      await tx.riskAction.update({ where: { id: actionId }, data: { itemId: item.id } });
+      // Only while the action has no item yet: a second click or tab rolls back its item instead of orphaning the first.
+      const linked = await tx.riskAction.updateMany({ where: { id: actionId, itemId: null }, data: { itemId: item.id } });
+      if (!linked.count) throw conflict('This action is already in the backlog.');
       return item.id;
     });
     if (prefill.pinnedSprint !== null) {

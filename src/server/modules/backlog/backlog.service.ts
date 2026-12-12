@@ -11,7 +11,7 @@ import { POINTS, type BacklogDraft, type DraftItem } from '~/lib/ai-schemas';
 import { draftOrder, matchTitle } from '~/lib/backlog-draft';
 import { compareCodes } from '~/lib/format';
 import { orderItems } from '~/lib/planner/planner';
-import { hasLoss, lossMessage } from '~/lib/tests/regenerate-loss';
+import { hasLoss, lossGrew, lossMessage } from '~/lib/tests/regenerate-loss';
 import { relinkCriteria, type RelinkCase } from '~/lib/tests/test-cases';
 import type { ItemInput, ItemPatch, RegenerateLoss } from '~/schemas/backlog';
 import type { BacklogDto, EpicDto } from '~/types';
@@ -68,8 +68,8 @@ const criteriaOf = (json: string) => parseJson(json, stringList, []);
  * §3.1): same text → new index, reworded → best match and flagged, removed →
  * no criterion and flagged. Nothing is deleted.
  */
-async function relinkCases(tx: Tx, cases: RelinkCase[], before: string[], after: string[]) {
-  for (const change of relinkCriteria(before, after, cases)) {
+async function relinkCases(tx: Tx, cases: RelinkCase[], before: string[], after: string[], cut: string[] = []) {
+  for (const change of relinkCriteria(before, after, cases, cut)) {
     await tx.testCase.update({
       where: { id: change.id },
       data: {
@@ -84,14 +84,13 @@ async function relinkCases(tx: Tx, cases: RelinkCase[], before: string[], after:
 const relinkSelect = { id: true, itemId: true, criterionIndex: true, criterionText: true } as const;
 
 /** What regenerating the backlog would delete (test-plan spec §3.1); draft AI cases can be drafted again, so they don't count. */
-async function regenerateLoss(projectId: string): Promise<RegenerateLoss> {
-  const [reviewedCases, manualCases, casesWithResult, linkedActions] = await Promise.all([
-    prisma.testCase.count({ where: { projectId, status: 'REVIEWED' } }),
-    prisma.testCase.count({ where: { projectId, source: 'MANUAL' } }),
-    prisma.testCase.count({ where: { projectId, result: { not: 'NOT_RUN' } } }),
-    prisma.riskAction.count({ where: { risk: { projectId }, itemId: { not: null } } }),
-  ]);
-  return { reviewedCases, manualCases, casesWithResult, linkedActions };
+async function regenerateLoss(db: Tx, projectId: string): Promise<RegenerateLoss> {
+  return {
+    reviewedCases: await db.testCase.count({ where: { projectId, status: 'REVIEWED' } }),
+    manualCases: await db.testCase.count({ where: { projectId, source: 'MANUAL' } }),
+    casesWithResult: await db.testCase.count({ where: { projectId, result: { not: 'NOT_RUN' } } }),
+    linkedActions: await db.riskAction.count({ where: { risk: { projectId }, itemId: { not: null } } }),
+  };
 }
 
 /** Positions 0, 1, 2… in the given order. */
@@ -150,10 +149,9 @@ export const backlogService = {
     const outOfScope = requirements.filter(isOut).map((r) => ({ code: r.code, title: r.title }));
     const modules = [...new Set(inScope.map((r) => r.module))];
     if (!modules.length) throw notReady('Every requirement is out of scope: there is nothing to plan.');
-    if (!input.confirmLoss) {
-      const loss = await regenerateLoss(projectId);
-      if (hasLoss(loss)) throw new HttpError(409, `Regenerating replaces the whole backlog: ${lossMessage(loss)}`, 'CONFIRMATION_REQUIRED', loss);
-    }
+    // What the user agreed to lose (nothing, unless confirmed): the job checks again before deleting.
+    const loss = await regenerateLoss(prisma, projectId);
+    if (!input.confirmLoss && hasLoss(loss)) throw new HttpError(409, `Regenerating replaces the whole backlog: ${lossMessage(loss)}`, 'CONFIRMATION_REQUIRED', loss);
 
     return jobsService.start({ projectId, kind: 'BACKLOG' }, async ({ progress }) => {
       const ai = await getAi();
@@ -177,7 +175,7 @@ export const backlogService = {
       }
       await progress('Linking items and dependencies', order.length, order.length);
       // Epics in the spec's order, whatever order they were drafted in.
-      await this.replaceWithDrafts(projectId, modules.map((m) => drafts.get(m)!), roles);
+      await this.replaceWithDrafts(projectId, modules.map((m) => drafts.get(m)!), roles, loss);
       void projectsService.touch(projectId);
     });
   },
@@ -186,13 +184,20 @@ export const backlogService = {
    * Writes drafted epics (after the foundation epic), links requirements by
    * code, resolves dependencies and links to existing items by title. A
    * module whose requirements all went to existing items gets no epic.
+   * Refuses (409 `CONFIRMATION_REQUIRED`, nothing replaced) when more reviewed
+   * work would go than `confirmed`, the loss agreed to when the job started:
+   * work done while the AI drafted is never deleted unasked (test-plan spec §3.1).
    */
-  async replaceWithDrafts(projectId: string, drafts: ModuleDraft[], roles: string[]) {
+  async replaceWithDrafts(projectId: string, drafts: ModuleDraft[], roles: string[], confirmed: RegenerateLoss) {
     const { requirements } = await specsService.activeRequirements(projectId);
     const reqByCode = new Map(requirements.map((r) => [r.code.toUpperCase(), r.id]));
     const foundation = foundationItems(roles);
 
     await prisma.$transaction(async (tx) => {
+      const loss = await regenerateLoss(tx, projectId);
+      if (lossGrew(confirmed, loss)) {
+        throw new HttpError(409, `Work was added while the backlog was drafted: ${lossMessage(loss)} Nothing was replaced: generate again to confirm.`, 'CONFIRMATION_REQUIRED', loss);
+      }
       // Test cases go with their items (cascade; Project.testCaseSeq keeps going). Risks lose their
       // links to items: actions show "Item removed" and offer "Add to backlog" again (test-plan spec §3.1).
       await tx.riskAction.updateMany({ where: { risk: { projectId }, itemId: { not: null } }, data: { itemId: null } });
@@ -446,7 +451,9 @@ export const backlogService = {
     if (items.some((i) => i.epic.projectId !== projectId)) throw unprocessable('Pick items of the same project.');
     const [keep, ...rest] = items;
     const restIds = new Set(rest.map((r) => r.id));
-    const criteria = items.flatMap((i) => criteriaOf(i.acceptanceCriteria)).slice(0, 12);
+    const combined = items.flatMap((i) => criteriaOf(i.acceptanceCriteria));
+    const criteria = combined.slice(0, 12);
+    const cut = combined.slice(12);
     const points = snapPoints(items.reduce((n, i) => n + i.points, 0));
     if (points > 13) throw unprocessable('Together they’re over 13 points: too big for one item.');
     // An item mitigates at most one risk action (RiskAction.itemId is unique): two can't become one.
@@ -463,7 +470,8 @@ export const backlogService = {
       const moved = actions.find((a) => a.itemId !== keep!.id);
       if (moved) await tx.riskAction.update({ where: { id: moved.id }, data: { itemId: keep!.id } });
       await tx.testCase.updateMany({ where: { itemId: { in: [...restIds] } }, data: { itemId: keep!.id } });
-      for (const item of items) await relinkCases(tx, cases.filter((c) => c.itemId === item.id), criteriaOf(item.acceptanceCriteria), criteria);
+      // Cases whose criterion fell past the 12 lose their link and are flagged removed.
+      for (const item of items) await relinkCases(tx, cases.filter((c) => c.itemId === item.id), criteriaOf(item.acceptanceCriteria), criteria, cut);
       const risks = await tx.risk.findMany({ where: { projectId }, select: { id: true, relatedItemIds: true } });
       for (const risk of risks) {
         const related = parseJson(risk.relatedItemIds, stringList, []);

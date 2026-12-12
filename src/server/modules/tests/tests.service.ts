@@ -11,13 +11,13 @@ import { jobsService } from '~/server/modules/jobs/jobs.service';
 import { planService } from '~/server/modules/plan/plan.service';
 import { projectRoles, projectsService } from '~/server/modules/projects/projects.service';
 import { specsService } from '~/server/modules/specs/specs.service';
-import { itemTypeSchema, prioritySchema, requirementTypeSchema, type DraftTestCase, type Priority } from '~/lib/ai-schemas';
+import { itemTypeSchema, prioritySchema, requirementTypeSchema, type DraftTestCase, type Priority, type TestKind } from '~/lib/ai-schemas';
 import { compareCodes } from '~/lib/format';
 import { toIso } from '~/lib/planner/dates';
 import { levelOf } from '~/lib/risk/risk-matrix';
 import { applyDodEdit, dodOrDefaults } from '~/lib/tests/dod';
 import { exitCriteria, type ExitCase, type ExitItem } from '~/lib/tests/exit-criteria';
-import { clipCases, criteriaWithoutCase, defaultPriority, formatCodes, tiedRiskLevel } from '~/lib/tests/test-cases';
+import { clipCases, criteriaWithoutCase, defaultPriority, formatCodes, tiedRiskLevel, withoutTakenMains } from '~/lib/tests/test-cases';
 import { BULK_NOTE, testCasesCsv, testCsvFileName } from '~/lib/tests/test-csv';
 import { playwrightFiles, playwrightZipName } from '~/lib/tests/playwright-export';
 import { planCounts, type CountCase, type CountItem } from '~/lib/tests/test-stats';
@@ -105,7 +105,7 @@ type Target = {
   keptMains: Set<number>;
 };
 
-type NewCase = Omit<Prisma.TestCaseCreateManyInput, 'projectId' | 'code' | 'position'>;
+type NewCase = Omit<Prisma.TestCaseCreateManyInput, 'projectId' | 'code' | 'position' | 'kind' | 'criterionIndex'> & { kind: TestKind; criterionIndex: number | null };
 
 /**
  * One item's drafted cases as rows (test-plan spec §6.1): criterion number →
@@ -146,7 +146,10 @@ async function writeDrafts(projectId: string, itemIds: string[], rows: NewCase[]
   await prisma.$transaction(async (tx) => {
     const alive = new Set((await tx.item.findMany({ where: { id: { in: itemIds } }, select: { id: true } })).map((i) => i.id));
     await tx.testCase.deleteMany({ where: { itemId: { in: [...alive] }, status: 'DRAFT', source: 'AI' } });
-    const kept = rows.filter((r) => alive.has(r.itemId));
+    // Read again here: a draft reviewed (or a case written by hand) since the job started keeps its
+    // criterion, so one MAIN per criterion holds (test-plan spec §3.1).
+    const mains = await tx.testCase.findMany({ where: { itemId: { in: [...alive] }, kind: 'MAIN', criterionIndex: { not: null } }, select: { itemId: true, criterionIndex: true } });
+    const kept = withoutTakenMains(rows.filter((r) => alive.has(r.itemId)), mains);
     if (!kept.length) return;
     const { testCaseSeq } = await tx.project.update({ where: { id: projectId }, data: { testCaseSeq: { increment: kept.length } }, select: { testCaseSeq: true } });
     const codes = formatCodes('TC', testCaseSeq - kept.length + 1, kept.length, 3);
@@ -171,10 +174,11 @@ const planInclude = {
 export const testsService = {
   async get(projectId: string): Promise<TestPlanDto> {
     const project = await projectOf(projectId);
-    const [epics, mappings, plan] = await Promise.all([
+    const [epics, mappings, plan, levelOfItem] = await Promise.all([
       prisma.epic.findMany({ where: { projectId }, orderBy: { position: 'asc' }, include: { items: { orderBy: { position: 'asc' }, include: planInclude } } }),
       prisma.jiraMapping.findMany({ where: { projectId, localType: 'ITEM' }, select: { localId: true, jiraKey: true } }),
       planService.plan(projectId),
+      riskLevels(projectId),
     ]);
     const keys = new Map(mappings.map((m) => [m.localId, m.jiraKey]));
     const placement = plan.state === 'ok' ? plan.plan.placement : {};
@@ -193,6 +197,7 @@ export const testsService = {
           role: row.role,
           isTemplate: row.isTemplate,
           riskCode: row.riskAction?.risk.code ?? null,
+          riskLevel: levelOfItem(row.id),
           status,
           jiraKey: keys.get(row.id) ?? null,
           sprintIndex: status === 'ACTIVE' ? (placement[row.id] ?? null) : null,
@@ -235,7 +240,7 @@ export const testsService = {
     const sprints = plan.state === 'ok' ? plan.plan.sprints : [];
     return {
       epics: dtos.filter((e) => e.items.length > 0),
-      noCriteria: items.filter((i) => testable(i) && !i.acceptanceCriteria.length).map((i) => ({ id: i.id, title: i.title })),
+      noCriteria: items.filter((i) => testable(i) && !i.acceptanceCriteria.length).map((i) => ({ id: i.id, title: i.title, priority: i.priority, riskLevel: i.riskLevel })),
       dod: presentDod(project.dodJson, dodOrDefaults(null)),
       exit: Object.fromEntries(
         sprints.map((s) => {
@@ -466,7 +471,7 @@ export const testsService = {
    */
   async recordResults(input: z.output<typeof recordResultsBody>) {
     const ids = [...new Set(input.results.map((r) => r.id))];
-    const cases = await prisma.testCase.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, status: true, projectId: true } });
+    const cases = await prisma.testCase.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, status: true, result: true, projectId: true } });
     if (cases.length !== ids.length) throw notFound('Test case');
     if (new Set(cases.map((c) => c.projectId)).size > 1) throw unprocessable('Record results for one project at a time.');
     const drafts = cases.filter((c) => c.status !== 'REVIEWED').map((c) => c.code).sort(compareCodes);
@@ -476,12 +481,19 @@ export const testsService = {
         { codes: drafts },
       );
     }
+    if (input.details) {
+      // A note or a defect fixed later: the run stays in the sprint and at the time it was recorded.
+      const byId = new Map(cases.map((c) => [c.id, c]));
+      const moved = input.results.filter((r) => (r.result !== 'FAILED' && r.result !== 'BLOCKED') || byId.get(r.id)!.result !== r.result);
+      if (moved.length) throw unprocessable(`The result of ${moved.map((r) => byId.get(r.id)!.code).join(', ')} changed since: record it again.`);
+    }
     const at = new Date();
     await prisma.$transaction(
       input.results.map((r) => {
         const flagged = r.result === 'FAILED' || r.result === 'BLOCKED';
-        const data: Prisma.TestCaseUpdateInput =
-          r.result === 'NOT_RUN'
+        const data: Prisma.TestCaseUpdateInput = input.details
+          ? { resultNote: r.note || null, defectKey: r.defectKey ?? null }
+          : r.result === 'NOT_RUN'
             ? RESULT_RESET
             : {
                 result: r.result,
