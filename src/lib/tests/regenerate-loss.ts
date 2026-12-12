@@ -22,3 +22,12 @@ export function lossMessage(loss: RegenerateLoss): string | null {
   const list = parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`;
   return `${list} will be deleted.`;
 }
+
+/**
+ * Whether more would be deleted now than when the regenerate was asked for
+ * (`confirmed`, all zeros when there was nothing to confirm): work done while
+ * the backlog was being drafted is never deleted without asking again.
+ */
+export function lossGrew(confirmed: RegenerateLoss, now: RegenerateLoss): boolean {
+  return (Object.keys(now) as (keyof RegenerateLoss)[]).some((key) => now[key] > confirmed[key]);
+}

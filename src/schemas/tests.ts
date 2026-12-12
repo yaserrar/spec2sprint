@@ -103,6 +103,8 @@ export const recordResultsBody = z.object({
     .max(500),
   /** "Mark the rest as passed": recorded with the note "Marked passed in bulk". */
   bulk: z.boolean().default(false),
+  /** Only the note and the defect of failed or blocked cases changed: the run keeps its sprint and time. */
+  details: z.boolean().default(false),
 });
 export type RecordResultsInput = z.input<typeof recordResultsBody>;
 

@@ -25,7 +25,7 @@ const risk = (code: string, over: Partial<RiskDocRisk> = {}): RiskDocRisk => ({
   ...over,
 });
 
-const snapshot = (kind: SnapshotKind, date: string, risks: SnapshotRisk[], label: string = kind) => ({ kind, key: kind === 'COPIL' ? `COPIL:${date}` : kind === 'SPRINT' ? `SPRINT:${date}` : 'KICKOFF', date, label, risks });
+const snapshot = (kind: SnapshotKind, date: string, risks: SnapshotRisk[], sprintIndex = 0) => ({ kind, key: kind === 'COPIL' ? `COPIL:${date}` : kind === 'SPRINT' ? `SPRINT:${sprintIndex}` : 'KICKOFF', date, risks });
 
 const input = (over: Partial<RiskDocInput> = {}): RiskDocInput => ({
   language: 'fr',
@@ -138,9 +138,9 @@ describe('the risk map client document', () => {
 });
 
 describe('kickoff vs COPIL', () => {
-  const kickoff = snapshot('KICKOFF', '2026-11-30', [risk('R-01'), risk('R-02', { owner: 'client' }), risk('R-04')], 'Réunion de lancement');
-  const sprint = snapshot('SPRINT', '2026-12-20', [risk('R-01', { probability: 4, impact: 4 }), risk('R-02'), risk('R-04')], 'Sprint 1');
-  const firstCopil = snapshot('COPIL', '2027-01-05', [risk('R-01', { probability: 1, impact: 1 }), risk('R-02'), risk('R-04')], 'COPIL du 05/01/2027');
+  const kickoff = snapshot('KICKOFF', '2026-11-30', [risk('R-01'), risk('R-02', { owner: 'client' }), risk('R-04')]);
+  const sprint = snapshot('SPRINT', '2026-12-20', [risk('R-01', { probability: 4, impact: 4 }), risk('R-02'), risk('R-04')]);
+  const firstCopil = snapshot('COPIL', '2027-01-05', [risk('R-01', { probability: 1, impact: 1 }), risk('R-02'), risk('R-04')]);
   const now = [
     risk('R-01', { probability: 2, impact: 2, actions: [{ text: 'Spike for R-01', kind: 'SPIKE', dueDate: '2026-12-20', done: true }] }),
     risk('R-02', { actions: [{ text: 'Late one', kind: 'TASK', dueDate: '2027-01-02', done: false }] }),
@@ -168,6 +168,12 @@ describe('kickoff vs COPIL', () => {
     expect(doc.copil!.evolution.map((e) => e.label)).toEqual(['Réunion de lancement', 'Sprint 1', 'COPIL du 05/01/2027', 'COPIL du 12/01/2027']);
     // Closed risks leave the register, but show in "closed since".
     expect(doc.risks.map((r) => r.code)).toEqual(['R-01', 'R-02', 'R-03', 'R-05']);
+  });
+
+  it('names every snapshot in the document’s language, whatever language it was stored in', () => {
+    const doc = buildRiskDoc(input({ language: 'en', mode: 'copil', date: '2027-01-12', risks: now, snapshots: [kickoff, sprint, firstCopil] }));
+    expect(doc.copil!.since).toEqual({ label: 'Steering committee, 5 Jan 2027', date: '2027-01-05' });
+    expect(doc.copil!.evolution.map((e) => e.label)).toEqual(['Kickoff meeting', 'Sprint 1', 'Steering committee, 5 Jan 2027', 'Steering committee, 12 Jan 2027']);
   });
 
   it('the first COPIL compares against the kickoff, and replaces its own snapshot when generated again', () => {

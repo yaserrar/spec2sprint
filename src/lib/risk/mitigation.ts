@@ -21,7 +21,8 @@ export const TASK_POINTS = 2;
 const TITLE_MAX = 200;
 
 export type MitigationInput = {
-  risk: { code: string; title: string; owner: string };
+  /** `shared`: reviewed (out of `DRAFT`) and client-visible, so its title may go to the client's Jira. */
+  risk: { code: string; title: string; owner: string; shared: boolean };
   action: { text: string; kind: BacklogActionKind };
   /** The team's roles in order (the project's roles when there's no team yet). */
   roles: readonly string[];
@@ -68,7 +69,8 @@ export function mitigationItem(input: MitigationInput): MitigationItem {
         : action.text.trim();
   return {
     title: clip(title),
-    description: `Mitigates ${risk.code}: ${risk.title.trim()}`,
+    // The description goes to Jira as it is: an internal or draft risk's title stays in the app.
+    description: risk.shared ? `Mitigates ${risk.code}: ${risk.title.trim()}` : `Mitigates ${risk.code}`,
     type: 'TASK',
     priority: 'MUST',
     role,

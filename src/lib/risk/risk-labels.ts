@@ -13,6 +13,7 @@ import {
   type RiskLevel,
   type RiskSource,
   type RiskStatus,
+  type SnapshotKind,
 } from '~/schemas/risks';
 import type { Language } from '~/schemas/tests';
 import type { RiskTrend } from '~/types';
@@ -235,6 +236,17 @@ export const copilLabel = (date: string, language: Language) =>
   language === 'fr'
     ? `COPIL du ${formatRiskDate(date, 'fr')}`
     : `Steering committee, ${formatRiskDate(date, 'en')}`;
+
+/**
+ * A snapshot's name in the language it's shown in (a document's, or English in
+ * the app), from its kind, key (`SPRINT:3`) and date: never the label stored
+ * with it, which is in the language of whatever wrote it.
+ */
+export function snapshotLabel(snapshot: { kind: SnapshotKind; key: string; date: string }, language: Language): string {
+  if (snapshot.kind === 'KICKOFF') return RISK_LABELS[language].kickoff;
+  if (snapshot.kind === 'COPIL') return copilLabel(snapshot.date, language);
+  return `Sprint ${Number(snapshot.key.split(':')[1]) + 1}`;
+}
 
 /** "42 %" / "42%". */
 export const formatPercent = (ratio: number, language: Language) =>

@@ -86,6 +86,18 @@ export function clipCases<T extends { kind: TestKind }>(cases: T[]): T[] {
   });
 }
 
+type CriterionLink = { itemId: string; criterionIndex: number | null };
+
+/**
+ * New draft cases minus the `MAIN` ones whose criterion already has a `MAIN`
+ * case in `existing` (reviewed or written by hand since the job started), so
+ * one `MAIN` per criterion holds (test-plan spec §3.1).
+ */
+export function withoutTakenMains<T extends CriterionLink & { kind: TestKind }>(rows: T[], existing: CriterionLink[]): T[] {
+  const taken = new Set(existing.flatMap((c) => (c.criterionIndex === null ? [] : [`${c.itemId}:${c.criterionIndex}`])));
+  return rows.filter((r) => !(r.kind === 'MAIN' && r.criterionIndex !== null && taken.has(`${r.itemId}:${r.criterionIndex}`)));
+}
+
 /** 0-based indexes of an item's criteria that no case checks. */
 export function criteriaWithoutCase(
   criteriaCount: number,
@@ -125,14 +137,22 @@ const quote = (text: string) =>
  * flagged "Criterion reworded"; else no criterion, flagged "Criterion
  * removed". Item-wide cases are left alone, nothing is deleted. Returns only
  * the cases that changed. A merge passes the combined criteria, already cut
- * at 12, as `after`.
+ * at 12, as `after`, and the criteria it cut as `cut`: a case whose criterion
+ * was cut loses its link and is flagged removed, never re-attached to a
+ * similar criterion that stayed.
  */
-export function relinkCriteria(before: string[], after: string[], cases: RelinkCase[]): Relink[] {
+export function relinkCriteria(
+  before: string[],
+  after: string[],
+  cases: RelinkCase[],
+  cut: string[] = [],
+): Relink[] {
   const exact = new Map<string, number[]>();
   after.forEach((text, i) => {
     const key = normalize(text);
     exact.set(key, [...(exact.get(key) ?? []), i]);
   });
+  const dropped = new Set(cut.map(normalize));
   const changes: Relink[] = [];
   for (const c of cases) {
     if (c.criterionIndex === null) continue;
@@ -147,7 +167,7 @@ export function relinkCriteria(before: string[], after: string[], cases: RelinkC
     }
     let best = -1;
     let score = 0;
-    if (text) {
+    if (text && !dropped.has(normalize(text))) {
       after.forEach((candidate, i) => {
         const s = similarity(text, candidate);
         if (s > score) {

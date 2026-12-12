@@ -14,6 +14,7 @@ import {
   formatRiskDate,
   LEVEL_LABELS,
   RISK_LABELS,
+  snapshotLabel,
   STATUS_LABELS,
   STRATEGY_LABELS,
   TREND_LABELS,
@@ -219,7 +220,7 @@ export type RiskDocInput = {
   /** The register now (any status: drafts and internal risks are left out here). */
   risks: readonly RiskDocRisk[];
   /** Every stored snapshot of the project. */
-  snapshots: readonly { kind: SnapshotKind; key: string; date: string; label: string; risks: readonly SnapshotRisk[] }[];
+  snapshots: readonly { kind: SnapshotKind; key: string; date: string; risks: readonly SnapshotRisk[] }[];
   generatedAt: string;
 };
 
@@ -246,14 +247,14 @@ export function buildRiskDoc(input: RiskDocInput): RiskDocData {
     return { levelCounts: levelCounts(visible), occurred: visible.filter((r) => r.status === 'OCCURRED').length };
   };
   const evolution: RiskDocEvolution[] = [
-    ...sortSnapshots(others.filter((s) => s.date <= input.date)).map((s) => ({ label: s.label, date: s.date, ...figures(s.risks) })),
+    ...sortSnapshots(others.filter((s) => s.date <= input.date)).map((s) => ({ label: snapshotLabel(s, input.language), date: s.date, ...figures(s.risks) })),
     { label: riskDocLabel(input.mode, input.date, input.language), date: input.date, ...figures(current) },
   ].slice(-EVOLUTION_BARS);
 
   return {
     ...base,
     copil: {
-      since: previous ? { label: previous.label, date: previous.date } : null,
+      since: previous ? { label: snapshotLabel(previous, input.language), date: previous.date } : null,
       trend: comparison?.trend ?? {},
       closed: closed.map((code) => ({ code, title: titles.get(code) ?? '' })),
       actionsDone: comparison?.actionsDone ?? [],

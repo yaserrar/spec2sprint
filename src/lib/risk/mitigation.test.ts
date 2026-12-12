@@ -5,7 +5,7 @@ import { bufferPoints, bufferRepin, isBacklogAction, mitigationItem, type Mitiga
 const config: PlanConfig = { sprintWeeks: 2, startDate: '2027-01-04', focusFactor: 1, nonWorkingDays: [] };
 
 const input = (over: Partial<MitigationInput> = {}): MitigationInput => ({
-  risk: { code: 'R-04', title: 'Payment sandbox not available', owner: 'backend' },
+  risk: { code: 'R-04', title: 'Payment sandbox not available', owner: 'backend', shared: true },
   action: { text: 'Call the payment sandbox', kind: 'SPIKE' },
   roles: ['frontend', 'backend'],
   team: [
@@ -30,6 +30,11 @@ describe('mitigationItem', () => {
     });
   });
 
+  it('leaves the title of an internal or draft risk out of the description, which goes to Jira', () => {
+    const risk = { code: 'R-03', title: 'Only one person knows the backend', owner: 'backend', shared: false };
+    expect(mitigationItem(input({ risk })).description).toBe('Mitigates R-03');
+  });
+
   it('prefills a task with the action text and 2 points', () => {
     const item = mitigationItem(input({ action: { text: 'Write the runbook', kind: 'TASK' } }));
     expect(item).toMatchObject({ title: 'Write the runbook', points: 2, pinnedSprint: null });
@@ -37,10 +42,10 @@ describe('mitigationItem', () => {
 
   it('takes the first role when the owner is not a team role', () => {
     expect(
-      mitigationItem(input({ risk: { code: 'R-01', title: 'Late content', owner: 'client' } })).role,
+      mitigationItem(input({ risk: { code: 'R-01', title: 'Late content', owner: 'client', shared: true } })).role,
     ).toBe('frontend');
     expect(
-      mitigationItem(input({ risk: { code: 'R-01', title: 'Deadline', owner: 'project-lead' } })).role,
+      mitigationItem(input({ risk: { code: 'R-01', title: 'Deadline', owner: 'project-lead', shared: true } })).role,
     ).toBe('frontend');
   });
 
@@ -53,7 +58,7 @@ describe('mitigationItem', () => {
     }); // capacity 10
     const small = mitigationItem(
       input({
-        risk: { code: 'R-02', title: 'UI slips', owner: 'frontend' },
+        risk: { code: 'R-02', title: 'UI slips', owner: 'frontend', shared: true },
         action: { text: 'Buffer', kind: 'BUFFER' },
       }),
     );

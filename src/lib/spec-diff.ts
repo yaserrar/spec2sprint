@@ -146,22 +146,33 @@ export type CodeChange = { kind: ChangeKind; before: string | null; after: strin
  * Re-maps requirement codes a risk or a test case cites through the diff rows
  * (test-plan spec §3.9): a code matching a row's `before` becomes its `after`,
  * all at once, so swapped generated codes (REQ-007 ↔ REQ-009, paired by text)
- * can't chain. A removed code is kept. Returns the codes, those whose
- * requirement changed (new code) and those removed.
+ * can't chain. A removed code is kept, never merged into a live one: when
+ * another requirement now carries the same code (generated codes renumbered),
+ * it's kept as `REQ-009 (v1)`, `previousVersion` naming the version it came
+ * from. Returns the codes, those whose requirement changed (new code) and
+ * those removed (as kept).
  */
-export function remapCodes(codes: string[], changes: CodeChange[]): { codes: string[]; changed: string[]; removed: string[] } {
+export function remapCodes(
+  codes: string[],
+  changes: CodeChange[],
+  previousVersion: number,
+): { codes: string[]; changed: string[]; removed: string[] } {
   const byBefore = new Map<string, CodeChange>();
   for (const c of changes) {
     if (c.before && !byBefore.has(c.before.toUpperCase())) byBefore.set(c.before.toUpperCase(), c);
   }
+  const live = new Set(changes.flatMap((c) => (c.after ? [c.after.toUpperCase()] : [])));
   const out: string[] = [];
   const changed: string[] = [];
   const removed: string[] = [];
   for (const code of codes) {
     const change = byBefore.get(code.toUpperCase());
-    const next = change?.after ?? code;
+    let next = change?.after ?? code;
     if (change?.kind === 'CHANGED') changed.push(next);
-    if (change?.kind === 'REMOVED') removed.push(code);
+    if (change?.kind === 'REMOVED') {
+      if (live.has(code.toUpperCase())) next = `${code} (v${previousVersion})`;
+      removed.push(next);
+    }
     if (!out.includes(next)) out.push(next);
   }
   return { codes: out, changed: [...new Set(changed)], removed: [...new Set(removed)] };

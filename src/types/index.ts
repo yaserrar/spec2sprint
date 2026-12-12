@@ -453,6 +453,8 @@ export type TestPlanItemDto = {
   isTemplate: boolean;
   /** Created from a mitigation action of this risk. */
   riskCode: string | null;
+  /** The highest level of the open risks tied to it: High or Critical raises new cases' priority (test-plan spec §3.1). */
+  riskLevel: RiskLevel | null;
   status: 'ACTIVE' | 'DESCOPED';
   jiraKey: string | null;
   /** Its sprint in the current plan. */
@@ -468,7 +470,7 @@ export type TestPlanItemDto = {
 export type TestPlanDto = {
   epics: { id: string; title: string; read: { seen: number; total: number }; items: TestPlanItemDto[] }[];
   /** Active items with no acceptance criterion: left out of drafting. */
-  noCriteria: { id: string; title: string }[];
+  noCriteria: { id: string; title: string; priority: Priority; riskLevel: RiskLevel | null }[];
   dod: DodDto;
   /** The exit criteria of each sprint of the current plan, by sprint index. */
   exit: Record<number, ExitCriterionDto[]>;

@@ -10,6 +10,7 @@ import {
   relinkCriteria,
   RELINK_NOTES,
   tiedRiskLevel,
+  withoutTakenMains,
   type RelinkCase,
 } from './test-cases';
 
@@ -226,6 +227,39 @@ describe('relinkCriteria', () => {
         reviewNote: expect.stringContaining(RELINK_NOTES.removed),
       });
     }
+  });
+
+  it('unlinks a merged case whose criterion was cut, even when a kept criterion looks like it', () => {
+    const kept = Array.from({ length: 11 }, (_, i) => `Kept rule number ${i + 1} about invoices`);
+    const keep = [...kept, 'User can cancel a booking up to 24h before'];
+    const merged = ['User can cancel a booking up to 48h before'];
+    const combined = [...keep, ...merged];
+    const changes = relinkCriteria(combined, combined.slice(0, 12), [linked('tc31', 12, merged[0])], combined.slice(12));
+    expect(changes).toEqual([
+      { id: 'tc31', criterionIndex: null, criterionText: '', reviewNote: `${RELINK_NOTES.removed}: "${merged[0]}"` },
+    ]);
+  });
+
+  it('keeps a merged case linked when its cut criterion also stayed in the list', () => {
+    const keep = Array.from({ length: 12 }, (_, i) => `Kept rule number ${i + 1} about invoices`);
+    const combined = [...keep, keep[3]!];
+    expect(relinkCriteria(combined, keep, [linked('a', 12, keep[3])], [keep[3]!])).toEqual([
+      { id: 'a', criterionIndex: 3, criterionText: keep[3], reviewNote: null },
+    ]);
+  });
+});
+
+describe('withoutTakenMains', () => {
+  const row = (itemId: string, kind: TestKind, criterionIndex: number | null) => ({ itemId, kind, criterionIndex });
+
+  it('drops new MAIN cases whose criterion got a MAIN since the job started, and keeps the rest', () => {
+    const rows = [row('i1', 'MAIN', 0), row('i1', 'MAIN', 1), row('i1', 'EDGE', 0), row('i2', 'MAIN', 0), row('i1', 'PERMISSION', null)];
+    expect(withoutTakenMains(rows, [{ itemId: 'i1', criterionIndex: 0 }, { itemId: 'i3', criterionIndex: 1 }, { itemId: 'i2', criterionIndex: null }])).toEqual([
+      row('i1', 'MAIN', 1),
+      row('i1', 'EDGE', 0),
+      row('i2', 'MAIN', 0),
+      row('i1', 'PERMISSION', null),
+    ]);
   });
 });
 
