@@ -30,7 +30,7 @@ import {
   updateFields,
 } from '~/lib/jira/push-plan';
 import { testLevelSchema, testModeSchema } from '~/lib/ai-schemas';
-import type { JiraCredentialsInput, JiraTargetInput } from '~/schemas/jira';
+import type { JiraCredentialsInput, JiraOptionsInput, JiraTargetInput } from '~/schemas/jira';
 import { testStatusSchema } from '~/schemas/tests';
 import type { JiraCheck, JiraConnectionDto, JiraDto, JiraPreviewDto, JiraPushReport, JiraResult } from '~/types';
 import { jiraApi, pickIssueTypes, pickStoryPointsField, type BulkResult, type JiraApi } from './jira.api';
@@ -176,6 +176,16 @@ async function uncoveredOf(projectId: string) {
   });
 }
 
+/**
+ * The preview's info line "N items have no reviewed test case" (test-plan
+ * spec §7.1): counted like the test plan step (§3.9), over the active,
+ * non-template items with criteria that aren't mitigation work.
+ */
+const withoutTestsOf = (projectId: string) =>
+  prisma.item.count({
+    where: { epic: { projectId }, status: 'ACTIVE', isTemplate: false, riskAction: { is: null }, acceptanceCriteria: { not: '[]' }, testCases: { none: { status: 'REVIEWED' } } },
+  });
+
 const keyOf = (t: LocalType, id: string) => `${t}:${id}`;
 const errorText = (error: unknown) => (error instanceof HttpError ? error.message : error instanceof Error ? error.message : 'Unknown error');
 
@@ -275,6 +285,18 @@ export const jiraService = {
     return this.get(projectId);
   },
 
+  /**
+   * Push options (test-plan spec §7.1). Turning "Push test cases in
+   * descriptions" on or off changes the description of every item with
+   * reviewed cases, so the next preview counts them as updates.
+   */
+  async setOptions(projectId: string, input: JiraOptionsInput): Promise<JiraDto> {
+    const conn = await connectionOf(projectId);
+    if (!conn) throw new HttpError(409, 'Connect to Jira first.', 'JIRA_NOT_CONFIGURED');
+    await prisma.jiraConnection.update({ where: { projectId }, data: { pushTestCases: input.pushTestCases } });
+    return this.get(projectId);
+  },
+
   /** What a push would do now: nothing is sent to Jira. */
   async preview(projectId: string): Promise<JiraPreviewDto> {
     const conn = await connectionOf(projectId);
@@ -292,7 +314,7 @@ export const jiraService = {
       moves,
       uncovered: await uncoveredOf(projectId),
       planIssue: local.planIssue,
-      withoutTests: await prisma.item.count({ where: { epic: { projectId }, status: 'ACTIVE', isTemplate: false, testCases: { none: { status: 'REVIEWED' } } } }),
+      withoutTests: await withoutTestsOf(projectId),
       actions: actions.map((a) => ({ ...a, reason: a.reason ?? null })),
     };
   },

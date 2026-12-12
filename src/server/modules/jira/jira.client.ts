@@ -31,11 +31,20 @@ export function normalizeSite(value: string): string {
   return `${url.protocol}//${url.host}`;
 }
 
-/** Jira's error body ({ errorMessages, errors }) in one sentence. */
+type ErrorBody = { errorMessages?: string[]; errors?: Record<string, string>; message?: string };
+const messagesOf = (b: ErrorBody) => [...(b.errorMessages ?? []), ...Object.entries(b.errors ?? {}).map(([field, msg]) => `${field}: ${msg}`)];
+
+/**
+ * Jira's error body ({ errorMessages, errors }) in one sentence. A bulk create
+ * where every issue failed answers 400 with `errors` as a list of element
+ * errors instead: their messages, each once.
+ */
 export function jiraMessage(body: unknown, status: number): string {
   if (status === 401) return 'Jira refused the email and API token. Check the email is the token’s account, or create a new token.';
-  const b = (body ?? {}) as { errorMessages?: string[]; errors?: Record<string, string>; message?: string };
-  const parts = [...(b.errorMessages ?? []), ...Object.entries(b.errors ?? {}).map(([field, msg]) => `${field}: ${msg}`)];
+  const raw = (body ?? {}) as { errors?: unknown };
+  const bulk = Array.isArray(raw.errors) ? (raw.errors as { elementErrors?: ErrorBody }[]) : null;
+  const b: ErrorBody = bulk ? {} : (raw as ErrorBody);
+  const parts = bulk ? [...new Set(bulk.flatMap((e) => messagesOf(e.elementErrors ?? {})))] : messagesOf(b);
   if (parts.length) return parts.join(' · ');
   if (b.message) return b.message;
   if (status === 403) return 'This Jira account doesn’t have permission for that.';
