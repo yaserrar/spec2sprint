@@ -76,6 +76,12 @@
   --color-info-subtle: var(--info-subtle);
   --color-info-muted: var(--info-muted);
 
+  /* risk levels (test-plan spec §8.2): heat map cells, level pills, the evolution chart */
+  --color-risk-low: var(--risk-low);
+  --color-risk-moderate: var(--risk-moderate);
+  --color-risk-high: var(--risk-high);
+  --color-risk-critical: var(--risk-critical);
+
   /* type: next/font variables are set on <html> in app/layout.tsx */
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "SF Pro Text", sans-serif;
   --font-heading: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
@@ -188,6 +194,11 @@
   --info: #0a8ad6;
   --info-subtle: rgb(10 138 214 / 0.1);
   --info-muted: #0a679f;
+  /* Green → yellow → orange → red; checked for colour-blind separation. The level is always written too. */
+  --risk-low: #2a9d62;
+  --risk-moderate: #d9a400;
+  --risk-high: #e8620c;
+  --risk-critical: #b5212b;
 
   --elevation-0: 0 1px 0 0 rgb(0 0 0 / 0.04);
   --elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.06);
@@ -255,6 +266,10 @@
   --info: #56c2ff;
   --info-subtle: rgb(86 194 255 / 0.12);
   --info-muted: #8dd6ff;
+  --risk-low: #2e9a63;
+  --risk-moderate: #b89416;
+  --risk-high: #b84e12;
+  --risk-critical: #f0507a;
 
   --elevation-0: 0 1px 0 0 rgb(0 0 0 / 0.3);
   --elevation-1: 0 1px 2px 0 rgb(0 0 0 / 0.4);
