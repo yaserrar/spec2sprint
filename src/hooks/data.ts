@@ -401,7 +401,9 @@ export const useRecordResults = (projectId: string) => {
 
 // ─── Risk map (test-plan spec §4.2) ──────────────────────────────────────
 
-export const useRiskMap = (projectId: string) => useQuery({ queryKey: qk.risks(projectId), queryFn: () => apiClient.risks.get(projectId) });
+/** `lang`: the language of the computed signals' text (French by default, test-plan spec §13). */
+export const useRiskMap = (projectId: string, lang: Language = 'fr') =>
+  useQuery({ queryKey: qk.risks(projectId, lang), queryFn: () => apiClient.risks.get(projectId, lang) });
 
 /** Background job followed with useJob(…, 'RISKS'). */
 export const useGenerateRisks = (projectId: string) => useStartJob(projectId, 'RISKS', (body: GenerateRisksInput) => apiClient.risks.generate(projectId, body));

@@ -9,6 +9,7 @@ import { jiraService } from '~/server/modules/jira/jira.service';
 import { jobsService } from '~/server/modules/jobs/jobs.service';
 import { planService } from '~/server/modules/plan/plan.service';
 import { projectRoles } from '~/server/modules/projects/projects.service';
+import { fileSlug } from '~/lib/format';
 import { toIso } from '~/lib/planner/dates';
 import { accentOf, type ReportData, type ReportItem } from '~/lib/report/report-data';
 import { renderReportHtml } from '~/lib/report/report-html';
@@ -165,14 +166,6 @@ const clip = (s: string, max: number) => {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max / 2)).replace(/[\s,;:.]+$/, '')}…`;
 };
 
-const slug = (s: string) =>
-  s
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'project';
-
 export const reportsService = {
   async overview(projectId: string): Promise<ReportsOverviewDto> {
     const ctx = await contextOf(projectId);
@@ -314,7 +307,7 @@ export const reportsService = {
       create: { projectId, sprintIndex: index, snapshot: JSON.stringify(data), generatedAt: new Date() },
       update: { snapshot: JSON.stringify(data), generatedAt: new Date() },
     });
-    return { pdf, fileName: `${slug(ctx.project.name)}-sprint-${index + 1}-report.pdf` };
+    return { pdf, fileName: `${fileSlug(ctx.project.name)}-sprint-${index + 1}-report.pdf` };
   },
 
   /** The last generated report, exactly as it was sent. */
@@ -323,6 +316,6 @@ export const reportsService = {
     const data = parseJson(row?.snapshot, snapshotSchema.nullable(), null);
     if (!row || !data) throw notReady('This report hasn’t been generated yet.');
     const project = await prisma.project.findUniqueOrThrow({ where: { id: projectId } });
-    return { pdf: await htmlToPdf(await render(projectId, data)), fileName: `${slug(project.name)}-sprint-${index + 1}-report.pdf` };
+    return { pdf: await htmlToPdf(await render(projectId, data)), fileName: `${fileSlug(project.name)}-sprint-${index + 1}-report.pdf` };
   },
 };

@@ -3,11 +3,12 @@ import path from 'node:path';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { prisma } from '~/server/config/prisma';
 import { HttpError, notFound, notReady, unprocessable } from '~/server/http/errors';
-import { codeCompare, numberList, parseJson, presentRequirement, presentSpec } from '~/server/presenters';
+import { numberList, parseJson, presentRequirement, presentSpec } from '~/server/presenters';
 import { getAi } from '~/server/modules/ai';
 import { jobsService } from '~/server/modules/jobs/jobs.service';
 import { projectRoles, projectsService, specsRoot } from '~/server/modules/projects/projects.service';
 import type { ExtractedRequirement } from '~/lib/ai-schemas';
+import { compareCodes } from '~/lib/format';
 import { mergeExtracted } from '~/lib/merge-extracted';
 import type { RequirementInput, RequirementPatch, SplitRequirementInput } from '~/schemas/spec';
 import type { SpecDetailDto } from '~/types';
@@ -292,7 +293,7 @@ export const specsService = {
     const active = await prisma.specVersion.findFirst({ where: { projectId, isActive: true } });
     if (!active) return { active: null, requirements: [] };
     const rows = await prisma.requirement.findMany({ where: { specVersionId: active.id }, orderBy: [{ position: 'asc' }] });
-    return { active, requirements: rows.sort((a, b) => a.position - b.position || codeCompare(a.code, b.code)) };
+    return { active, requirements: rows.sort((a, b) => a.position - b.position || compareCodes(a.code, b.code)) };
   },
 };
 

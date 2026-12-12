@@ -1,15 +1,19 @@
 import 'server-only';
+import type { Prisma } from '~/generated/prisma/client';
 import { prisma } from '~/server/config/prisma';
 import { HttpError, notFound, notReady, unprocessable } from '~/server/http/errors';
-import { itemInclude, presentItem } from '~/server/presenters';
+import { itemInclude, parseJson, presentItem, stringList } from '~/server/presenters';
 import { getAi } from '~/server/modules/ai';
 import { jobsService } from '~/server/modules/jobs/jobs.service';
 import { projectRoles, projectsService } from '~/server/modules/projects/projects.service';
 import { specsService } from '~/server/modules/specs/specs.service';
 import { POINTS, type BacklogDraft, type DraftItem } from '~/lib/ai-schemas';
 import { draftOrder, matchTitle } from '~/lib/backlog-draft';
+import { compareCodes } from '~/lib/format';
 import { orderItems } from '~/lib/planner/planner';
-import type { ItemInput, ItemPatch } from '~/schemas/backlog';
+import { hasLoss, lossMessage } from '~/lib/tests/regenerate-loss';
+import { relinkCriteria, type RelinkCase } from '~/lib/tests/test-cases';
+import type { ItemInput, ItemPatch, RegenerateLoss } from '~/schemas/backlog';
 import type { BacklogDto, EpicDto } from '~/types';
 import { foundationItems } from './foundation';
 
@@ -55,6 +59,41 @@ async function assertNoCycle(projectId: string, change: { itemId: string; depend
   }
 }
 
+type Tx = Prisma.TransactionClient;
+
+const criteriaOf = (json: string) => parseJson(json, stringList, []);
+
+/**
+ * Re-attaches test cases after their item's criteria changed (test-plan spec
+ * §3.1): same text → new index, reworded → best match and flagged, removed →
+ * no criterion and flagged. Nothing is deleted.
+ */
+async function relinkCases(tx: Tx, cases: RelinkCase[], before: string[], after: string[]) {
+  for (const change of relinkCriteria(before, after, cases)) {
+    await tx.testCase.update({
+      where: { id: change.id },
+      data: {
+        criterionIndex: change.criterionIndex,
+        criterionText: change.criterionText,
+        ...(change.reviewNote ? { needsReview: true, reviewNote: change.reviewNote } : {}),
+      },
+    });
+  }
+}
+
+const relinkSelect = { id: true, itemId: true, criterionIndex: true, criterionText: true } as const;
+
+/** What regenerating the backlog would delete (test-plan spec §3.1); draft AI cases can be drafted again, so they don't count. */
+async function regenerateLoss(projectId: string): Promise<RegenerateLoss> {
+  const [reviewedCases, manualCases, casesWithResult, linkedActions] = await Promise.all([
+    prisma.testCase.count({ where: { projectId, status: 'REVIEWED' } }),
+    prisma.testCase.count({ where: { projectId, source: 'MANUAL' } }),
+    prisma.testCase.count({ where: { projectId, result: { not: 'NOT_RUN' } } }),
+    prisma.riskAction.count({ where: { risk: { projectId }, itemId: { not: null } } }),
+  ]);
+  return { reviewedCases, manualCases, casesWithResult, linkedActions };
+}
+
 /** Positions 0, 1, 2… in the given order. */
 async function reindex(epicId: string, orderedIds: string[]) {
   await prisma.$transaction(orderedIds.map((id, position) => prisma.item.update({ where: { id }, data: { position, epicId } })));
@@ -90,8 +129,13 @@ export const backlogService = {
     return { epics: dtos, totals: { items, points, byRole, descoped }, roles: projectRoles(project.rolesJson) };
   },
 
-  /** Drafts the whole backlog from the reviewed requirements (replaces the current one). */
-  async generate(projectId: string) {
+  /**
+   * Drafts the whole backlog from the reviewed requirements (replaces the
+   * current one). When that would delete reviewed work (test cases, results,
+   * mitigation items) it answers 409 `CONFIRMATION_REQUIRED` with the counts,
+   * unless `confirmLoss` (test-plan spec §3.1).
+   */
+  async generate(projectId: string, input: { confirmLoss: boolean }) {
     const project = await projectOf(projectId);
     const { active, requirements } = await specsService.activeRequirements(projectId);
     if (!active) throw notReady('Review the requirements of the spec first.');
@@ -106,6 +150,10 @@ export const backlogService = {
     const outOfScope = requirements.filter(isOut).map((r) => ({ code: r.code, title: r.title }));
     const modules = [...new Set(inScope.map((r) => r.module))];
     if (!modules.length) throw notReady('Every requirement is out of scope: there is nothing to plan.');
+    if (!input.confirmLoss) {
+      const loss = await regenerateLoss(projectId);
+      if (hasLoss(loss)) throw new HttpError(409, `Regenerating replaces the whole backlog: ${lossMessage(loss)}`, 'CONFIRMATION_REQUIRED', loss);
+    }
 
     return jobsService.start({ projectId, kind: 'BACKLOG' }, async ({ progress }) => {
       const ai = await getAi();
@@ -145,6 +193,10 @@ export const backlogService = {
     const foundation = foundationItems(roles);
 
     await prisma.$transaction(async (tx) => {
+      // Test cases go with their items (cascade; Project.testCaseSeq keeps going). Risks lose their
+      // links to items: actions show "Item removed" and offer "Add to backlog" again (test-plan spec §3.1).
+      await tx.riskAction.updateMany({ where: { risk: { projectId }, itemId: { not: null } }, data: { itemId: null } });
+      await tx.risk.updateMany({ where: { projectId }, data: { relatedItemIds: '[]' } });
       await tx.epic.deleteMany({ where: { projectId } });
       const created: { id: string; title: string; deps: string[] }[] = [];
       const epics = [
@@ -271,21 +323,27 @@ export const backlogService = {
       const target = await prisma.epic.findUnique({ where: { id: input.epicId } });
       if (!target || target.projectId !== projectId) throw notFound('Epic');
     }
-    await prisma.item.update({
-      where: { id: itemId },
-      data: {
-        ...(input.epicId !== undefined ? { epicId: input.epicId } : {}),
-        ...(input.type !== undefined ? { type: input.type } : {}),
-        ...(input.title !== undefined ? { title: input.title } : {}),
-        ...(input.description !== undefined ? { description: input.description } : {}),
-        ...(input.acceptanceCriteria !== undefined ? { acceptanceCriteria: JSON.stringify(input.acceptanceCriteria) } : {}),
-        ...(input.points !== undefined ? { points: input.points } : {}),
-        ...(input.pointsRationale !== undefined ? { pointsRationale: input.pointsRationale } : {}),
-        ...(input.role !== undefined ? { role: input.role } : {}),
-        ...(input.priority !== undefined ? { priority: input.priority } : {}),
-        ...(input.status !== undefined ? { status: input.status } : {}),
-        ...(input.needsReview !== undefined ? { needsReview: input.needsReview, ...(input.needsReview ? {} : { reviewNote: null }) } : {}),
-      },
+    const before = criteriaOf(item.acceptanceCriteria);
+    const after = input.acceptanceCriteria;
+    const criteriaChanged = after !== undefined && JSON.stringify(after) !== JSON.stringify(before);
+    await prisma.$transaction(async (tx) => {
+      await tx.item.update({
+        where: { id: itemId },
+        data: {
+          ...(input.epicId !== undefined ? { epicId: input.epicId } : {}),
+          ...(input.type !== undefined ? { type: input.type } : {}),
+          ...(input.title !== undefined ? { title: input.title } : {}),
+          ...(input.description !== undefined ? { description: input.description } : {}),
+          ...(input.acceptanceCriteria !== undefined ? { acceptanceCriteria: JSON.stringify(input.acceptanceCriteria) } : {}),
+          ...(input.points !== undefined ? { points: input.points } : {}),
+          ...(input.pointsRationale !== undefined ? { pointsRationale: input.pointsRationale } : {}),
+          ...(input.role !== undefined ? { role: input.role } : {}),
+          ...(input.priority !== undefined ? { priority: input.priority } : {}),
+          ...(input.status !== undefined ? { status: input.status } : {}),
+          ...(input.needsReview !== undefined ? { needsReview: input.needsReview, ...(input.needsReview ? {} : { reviewNote: null }) } : {}),
+        },
+      });
+      if (criteriaChanged) await relinkCases(tx, await tx.testCase.findMany({ where: { itemId }, select: relinkSelect }), before, after);
     });
     if (input.requirementIds !== undefined || input.dependsOn !== undefined) {
       await this.setLinks(projectId, itemId, input.requirementIds, input.dependsOn);
@@ -388,10 +446,31 @@ export const backlogService = {
     if (items.some((i) => i.epic.projectId !== projectId)) throw unprocessable('Pick items of the same project.');
     const [keep, ...rest] = items;
     const restIds = new Set(rest.map((r) => r.id));
-    const criteria = items.flatMap((i) => JSON.parse(i.acceptanceCriteria) as string[]).slice(0, 12);
+    const criteria = items.flatMap((i) => criteriaOf(i.acceptanceCriteria)).slice(0, 12);
     const points = snapPoints(items.reduce((n, i) => n + i.points, 0));
     if (points > 13) throw unprocessable('Together they’re over 13 points: too big for one item.');
+    // An item mitigates at most one risk action (RiskAction.itemId is unique): two can't become one.
+    const actions = await prisma.riskAction.findMany({ where: { itemId: { in: ids } }, select: { id: true, itemId: true, risk: { select: { code: true } } } });
+    if (actions.length > 1) {
+      const codes = [...new Set(actions.map((a) => a.risk.code))].sort(compareCodes);
+      const named = codes.length === 1 ? `${codes[0]} is` : `${codes.slice(0, -1).join(', ')} and ${codes.at(-1)} are`;
+      throw unprocessable(`${named} mitigated by ${actions.length === 2 ? 'two' : actions.length} of these items: merge refused.`);
+    }
+    const cases = await prisma.testCase.findMany({ where: { itemId: { in: ids } }, select: relinkSelect });
     await prisma.$transaction(async (tx) => {
+      // test-plan spec §3.1, before the merged-away items are deleted: the mitigation link, the test cases
+      // (codes unchanged), their criteria over the combined list, and the risks' related items move to the kept item.
+      const moved = actions.find((a) => a.itemId !== keep!.id);
+      if (moved) await tx.riskAction.update({ where: { id: moved.id }, data: { itemId: keep!.id } });
+      await tx.testCase.updateMany({ where: { itemId: { in: [...restIds] } }, data: { itemId: keep!.id } });
+      for (const item of items) await relinkCases(tx, cases.filter((c) => c.itemId === item.id), criteriaOf(item.acceptanceCriteria), criteria);
+      const risks = await tx.risk.findMany({ where: { projectId }, select: { id: true, relatedItemIds: true } });
+      for (const risk of risks) {
+        const related = parseJson(risk.relatedItemIds, stringList, []);
+        if (!related.some((id) => restIds.has(id))) continue;
+        const next = [...new Set(related.map((id) => (restIds.has(id) ? keep!.id : id)))];
+        await tx.risk.update({ where: { id: risk.id }, data: { relatedItemIds: JSON.stringify(next) } });
+      }
       await tx.item.update({
         where: { id: keep!.id },
         data: { points, acceptanceCriteria: JSON.stringify(criteria), description: items.map((i) => i.description).filter(Boolean).join('\n\n').slice(0, 8000) },

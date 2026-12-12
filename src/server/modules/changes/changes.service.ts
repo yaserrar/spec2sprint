@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { prisma } from '~/server/config/prisma';
 import { HttpError, notFound, notReady } from '~/server/http/errors';
-import { parseJson, presentRequirement, presentSpec, stringList } from '~/server/presenters';
+import { appliedDeltaSchema, parseJson, presentRequirement, presentSpec, stringList, type AppliedDelta } from '~/server/presenters';
 import { getAi } from '~/server/modules/ai';
 import { jobsService } from '~/server/modules/jobs/jobs.service';
 import { projectRoles, projectsService } from '~/server/modules/projects/projects.service';
@@ -12,7 +12,8 @@ import { snapPoints } from '~/server/modules/backlog/backlog.service';
 import { itemTypeSchema, prioritySchema } from '~/lib/ai-schemas';
 import { matchTitle } from '~/lib/backlog-draft';
 import { planSprints, type PlanItem } from '~/lib/planner/planner';
-import { diffRequirements, wordDiff, type ChangeKind } from '~/lib/spec-diff';
+import { scopeGrowth } from '~/lib/risk/signals';
+import { diffRequirements, remapCodes, wordDiff, type ChangeKind, type CodeChange } from '~/lib/spec-diff';
 import type { ChangeImpactDto, ChangeRowDto, DraftedItemDto, ReestimateDto, RequirementDto } from '~/types';
 
 /**
@@ -20,7 +21,9 @@ import type { ChangeImpactDto, ChangeRowDto, DraftedItemDto, ReestimateDto, Requ
  * "Prepare" asks the AI for draft items covering added requirements and new
  * estimates for items whose requirements changed; the delta in points,
  * weeks and cost comes from re-running the planner. Nothing touches the
- * backlog until the user applies the changes.
+ * backlog until the user applies the changes. Applying also flags the test
+ * cases of flagged items, re-maps and flags the requirement codes risks and
+ * non-functional cases cite, and stores the scope delta (test-plan spec §3.9).
  */
 const preparedSchema = z.object({
   basis: z.string(),
@@ -91,14 +94,35 @@ function rowsOf(before: RequirementDto[], after: RequirementDto[]) {
   return { rows, counts, changes };
 }
 
+/** The diff rows as codes, for re-mapping what risks and test cases cite (test-plan spec §3.9). */
+const codeChanges = (rows: ChangeRowDto[]): CodeChange[] => rows.map((r) => ({ kind: r.kind, before: r.before?.code ?? null, after: r.after?.code ?? null }));
+
+/** Notes for the codes a re-map flags: "F-20 changed in version 2". */
+const codeNotes = (remap: ReturnType<typeof remapCodes>, version: number) => [
+  ...remap.changed.map((code) => `${code} changed in version ${version}`),
+  ...remap.removed.map((code) => `${code} was removed in version ${version}`),
+];
+
+/** Items applying flags for a look: they cover a changed or removed requirement, or newly cover an added one; descoped ones aside. */
+function flaggedItemIds(rows: ChangeRowDto[], prepared: Prepared) {
+  const descoped = new Set(prepared.descopeItemIds);
+  const newCodes = new Set(rows.flatMap((r) => (r.after ? [r.after.code.toUpperCase()] : [])));
+  const linked = prepared.links.filter((l) => l.codes.some((c) => newCodes.has(c.toUpperCase()))).map((l) => l.itemId);
+  const ids = [...rows.flatMap((r) => r.impactedItemIds), ...linked];
+  return [...new Set(ids)].filter((id) => !descoped.has(id));
+}
+
 export const changesService = {
   async impact(specId: string): Promise<ChangeImpactDto> {
     const { spec, base, before, after } = await load(specId);
     const { rows, counts } = rowsOf(before, after);
-    const itemRows = await prisma.item.findMany({ where: { epic: { projectId: spec.projectId } }, select: { id: true, title: true, points: true, role: true, status: true } });
-    const items = Object.fromEntries(itemRows.map((i) => [i.id, i]));
+    const itemRows = await prisma.item.findMany({
+      where: { epic: { projectId: spec.projectId } },
+      select: { id: true, title: true, points: true, role: true, status: true, _count: { select: { testCases: true } } },
+    });
+    const items = Object.fromEntries(itemRows.map(({ _count, ...i }) => [i.id, { ...i, tests: _count.testCases }]));
     const stored = parseJson(spec.diffJson, preparedSchema, null as unknown as Prepared);
-    const prepared = stored && stored.basis === basisOf(before, after) && !spec.appliedAt ? await this.delta(spec.projectId, stored, spec.project) : null;
+    const prepared = stored && stored.basis === basisOf(before, after) && !spec.appliedAt ? await this.delta(spec.projectId, stored, spec.project, rows) : null;
     if (prepared) {
       prepared.summary = changeSummary({ project: spec.project, from: base.version, to: spec.version, rows, delta: prepared.delta });
     }
@@ -113,8 +137,17 @@ export const changesService = {
     };
   },
 
-  /** The impact in points, weeks and money, from re-running the planner with the changes. */
-  async delta(projectId: string, prepared: Prepared, project: { dayRate: number | null; currency: string; name: string }): Promise<NonNullable<ChangeImpactDto['prepared']>> {
+  /**
+   * The impact in points, weeks and money, from re-running the planner with the
+   * changes; the test cases and risks applying would flag, and the scope growth
+   * it would add (test-plan spec §3.9).
+   */
+  async delta(
+    projectId: string,
+    prepared: Prepared,
+    project: { dayRate: number | null; currency: string; name: string },
+    rows: ChangeRowDto[],
+  ): Promise<NonNullable<ChangeImpactDto['prepared']>> {
     const full = await prisma.project.findUniqueOrThrow({
       where: { id: projectId },
       include: {
@@ -177,7 +210,40 @@ export const changesService = {
     const weeks = endBefore && endAfter ? weeksBetween(endBefore, endAfter) : null;
     const cost = personDays !== null && project.dayRate ? Math.round(personDays * project.dayRate) : null;
     const delta = { pointsAdded, pointsRemoved, pointsChanged, net, endBefore, endAfter, weeks, personDays, cost };
-    return { drafts: prepared.drafts, reestimates: prepared.reestimates, descopeItemIds: prepared.descopeItemIds, delta, summary: '' };
+
+    const changes = codeChanges(rows);
+    const flagged = flaggedItemIds(rows, prepared);
+    const [cases, risks, applied] = await Promise.all([
+      prisma.testCase.findMany({
+        where: { projectId, item: { status: 'ACTIVE' }, OR: [{ itemId: { in: flagged } }, { requirementCodes: { not: '[]' } }] },
+        select: { itemId: true, requirementCodes: true },
+      }),
+      prisma.risk.findMany({ where: { projectId }, select: { relatedCodes: true } }),
+      prisma.specVersion.findMany({ where: { projectId, version: { gt: 1 }, appliedAt: { not: null } }, orderBy: { version: 'asc' }, select: { appliedDelta: true } }),
+    ]);
+    // What apply flags: the cases of flagged items, and non-functional cases citing a changed or removed code.
+    const citesChange = (json: string) => {
+      const remap = remapCodes(parseJson(json, stringList, []), changes);
+      return remap.changed.length + remap.removed.length > 0;
+    };
+    const flaggedItems = new Set(flagged);
+    const testCasesToReview = cases.filter((c) => flaggedItems.has(c.itemId) || citesChange(c.requirementCodes)).length;
+    const risksToReview = risks.filter((r) => citesChange(r.relatedCodes)).length;
+    const pointsBefore = allItems.reduce((n, i) => n + i.points, 0);
+    const growth = scopeGrowth([
+      ...applied.map((v) => ({ appliedDelta: parseJson(v.appliedDelta, appliedDeltaSchema.nullable(), null) })),
+      { appliedDelta: { pointsAdded, pointsRemoved, net, pointsBefore } },
+    ]);
+    return {
+      drafts: prepared.drafts,
+      reestimates: prepared.reestimates,
+      descopeItemIds: prepared.descopeItemIds,
+      delta,
+      testCasesToReview,
+      risksToReview,
+      scopeGrowth: { net, pointsBefore, share: pointsBefore > 0 ? net / pointsBefore : null, cumulativeShare: growth?.ratio ?? null },
+      summary: '',
+    };
   },
 
   /** AI: draft items for added requirements, re-estimate items whose requirements changed. */
@@ -280,8 +346,43 @@ export const changesService = {
     const { rows } = rowsOf(before, after);
     const roles = projectRoles(spec.project.rolesJson);
     const afterByCode = new Map(after.map((r) => [r.code.toUpperCase(), r.id]));
+    const changes = codeChanges(rows);
+    // What applying does to the active points, for SCOPE_GROWTH (test-plan spec §3.9).
+    const { delta, scopeGrowth: growth } = await this.delta(spec.projectId, stored, spec.project, rows);
+    const appliedDelta: AppliedDelta = { pointsAdded: delta.pointsAdded, pointsRemoved: delta.pointsRemoved, net: delta.net, pointsBefore: growth.pointsBefore };
 
     await prisma.$transaction(async (tx) => {
+      // Requirement codes risks and non-functional cases cite follow the diff rows; changed or removed ones are flagged.
+      const risks = await tx.risk.findMany({ where: { projectId: spec.projectId }, select: { id: true, relatedCodes: true } });
+      for (const risk of risks) {
+        const codes = parseJson(risk.relatedCodes, stringList, []);
+        const remap = remapCodes(codes, changes);
+        const notes = codeNotes(remap, spec.version);
+        if (!notes.length && remap.codes.join('\n') === codes.join('\n')) continue;
+        await tx.risk.update({
+          where: { id: risk.id },
+          data: { relatedCodes: JSON.stringify(remap.codes), ...(notes.length ? { needsReview: true, reviewNote: `${notes.join('; ')}.` } : {}) },
+        });
+      }
+      const citing = await tx.testCase.findMany({ where: { projectId: spec.projectId, requirementCodes: { not: '[]' } }, select: { id: true, requirementCodes: true } });
+      for (const testCase of citing) {
+        const codes = parseJson(testCase.requirementCodes, stringList, []);
+        const remap = remapCodes(codes, changes);
+        const notes = codeNotes(remap, spec.version);
+        if (!notes.length && remap.codes.join('\n') === codes.join('\n')) continue;
+        await tx.testCase.update({
+          where: { id: testCase.id },
+          data: { requirementCodes: JSON.stringify(remap.codes), ...(notes.length ? { needsReview: true, reviewNote: `${notes.join('; ')}.` } : {}) },
+        });
+      }
+
+      // Items flagged below, and their test cases with the same note (test-plan spec §3.9).
+      const flag = async (itemIds: string[], reviewNote: string, activeOnly: boolean) => {
+        const status = activeOnly ? { status: 'ACTIVE' } : {};
+        await tx.item.updateMany({ where: { id: { in: itemIds }, ...status }, data: { needsReview: true, reviewNote } });
+        await tx.testCase.updateMany({ where: { itemId: { in: itemIds }, item: status }, data: { needsReview: true, reviewNote } });
+      };
+
       for (const row of rows) {
         if (!row.before) continue;
         const links = await tx.itemRequirement.findMany({ where: { requirementId: row.before.id } });
@@ -295,16 +396,18 @@ export const changesService = {
             });
           }
           if (row.kind === 'CHANGED' && links.length) {
-            await tx.item.updateMany({
-              where: { id: { in: links.map((l) => l.itemId) } },
-              data: { needsReview: true, reviewNote: `${row.after.code} changed in version ${spec.version}: check the acceptance criteria.` },
-            });
+            await flag(
+              links.map((l) => l.itemId),
+              `${row.after.code} changed in version ${spec.version}: check the acceptance criteria.`,
+              false,
+            );
           }
         } else if (links.length) {
-          await tx.item.updateMany({
-            where: { id: { in: links.map((l) => l.itemId) }, status: 'ACTIVE' },
-            data: { needsReview: true, reviewNote: `${row.before.code} was removed in version ${spec.version}.` },
-          });
+          await flag(
+            links.map((l) => l.itemId),
+            `${row.before.code} was removed in version ${spec.version}.`,
+            true,
+          );
         }
       }
       for (const r of stored.reestimates) {
@@ -323,10 +426,7 @@ export const changesService = {
           await tx.itemRequirement.upsert({ where: { itemId_requirementId: { itemId: l.itemId, requirementId } }, create: { itemId: l.itemId, requirementId }, update: {} });
         }
         if (reqIds.length) {
-          await tx.item.updateMany({
-            where: { id: l.itemId, status: 'ACTIVE' },
-            data: { needsReview: true, reviewNote: `Now also covers ${l.codes.join(', ')} (new in version ${spec.version}): check the acceptance criteria.` },
-          });
+          await flag([l.itemId], `Now also covers ${l.codes.join(', ')} (new in version ${spec.version}): check the acceptance criteria.`, true);
         }
       }
       // New items, in the epic of their module (or a new epic).
@@ -359,7 +459,7 @@ export const changesService = {
       // Links to the old version go: the new version is now the reference.
       await tx.itemRequirement.deleteMany({ where: { requirement: { specVersionId: base.id } } });
       await tx.specVersion.update({ where: { id: base.id }, data: { isActive: false } });
-      await tx.specVersion.update({ where: { id: specId }, data: { isActive: true, appliedAt: new Date() } });
+      await tx.specVersion.update({ where: { id: specId }, data: { isActive: true, appliedAt: new Date(), appliedDelta: JSON.stringify(appliedDelta) } });
     });
     void projectsService.touch(spec.projectId);
     return this.impact(specId);

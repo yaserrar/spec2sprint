@@ -13,6 +13,7 @@ import {
   testLevelSchema,
   testModeSchema,
 } from '~/lib/ai-schemas';
+import { compareCodes } from '~/lib/format';
 import { riskDocModeSchema, riskSourceSchema, riskStatusSchema, snapshotKindSchema, type RiskLevel, type RiskScore } from '~/schemas/risks';
 import { languageSchema, testPrioritySchema, testResultSchema, testSourceSchema, testStatusSchema } from '~/schemas/tests';
 import type { DodDto, ItemDto, JobDto, RequirementDto, RiskActionDto, RiskDto, RiskSnapshotDto, SnapshotRisk, SpecStatus, SpecVersionDto, TestCaseDto } from '~/types';
@@ -95,7 +96,7 @@ export function presentItem(row: ItemRow): ItemDto {
     position: row.position,
     pinnedSprint: row.pinnedSprint,
     requirementIds: row.requirements.map((r) => r.requirementId),
-    requirementCodes: row.requirements.map((r) => r.requirement.code).sort(codeCompare),
+    requirementCodes: row.requirements.map((r) => r.requirement.code).sort(compareCodes),
     dependsOn: row.dependsOn.map((d) => d.toId),
     unresolvedDeps: parseJson(row.unresolvedDeps, stringList, []),
     needsReview: row.needsReview,
@@ -103,9 +104,6 @@ export function presentItem(row: ItemRow): ItemDto {
     tests: { total: row.testCases.length, reviewed: row.testCases.filter((c) => c.status === 'REVIEWED').length },
   };
 }
-
-/** F-2 before F-10, RG-10.1 after F-10. */
-export const codeCompare = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
 export function presentJob(row: Job): JobDto {
   return {

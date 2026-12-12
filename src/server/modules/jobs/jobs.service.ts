@@ -18,7 +18,8 @@ export type JobContext = {
 };
 
 export const jobsService = {
-  async start(input: { projectId: string; kind: JobKind; targetId?: string | null }, work: (ctx: JobContext) => Promise<void>) {
+  /** `work` may return a closing message, left as the finished job's `step` for the UI (e.g. "Claude found no additional risk"). */
+  async start(input: { projectId: string; kind: JobKind; targetId?: string | null }, work: (ctx: JobContext) => Promise<string | void>) {
     const running = await prisma.job.findFirst({
       where: { projectId: input.projectId, kind: input.kind, status: { in: ['QUEUED', 'RUNNING'] } },
     });
@@ -34,8 +35,8 @@ export const jobsService = {
     };
     void (async () => {
       try {
-        await work(ctx);
-        await prisma.job.update({ where: { id: job.id }, data: { status: 'SUCCEEDED', step: null, finishedAt: new Date() } });
+        const result = await work(ctx);
+        await prisma.job.update({ where: { id: job.id }, data: { status: 'SUCCEEDED', step: result || null, finishedAt: new Date() } });
       } catch (error) {
         const message = error instanceof AiError || error instanceof HttpError ? error.message : 'Something went wrong. Try again.';
         if (!(error instanceof AiError || error instanceof HttpError)) logger.error({ err: error, jobId: job.id, kind: input.kind }, 'Job failed');

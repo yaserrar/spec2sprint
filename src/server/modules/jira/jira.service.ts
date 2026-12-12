@@ -23,12 +23,15 @@ import {
   type LocalEpic,
   type LocalItem,
   type LocalSprint,
+  type LocalTestCase,
   type LocalType,
   type Mapping,
   type PushAction,
   updateFields,
 } from '~/lib/jira/push-plan';
+import { testLevelSchema, testModeSchema } from '~/lib/ai-schemas';
 import type { JiraCredentialsInput, JiraTargetInput } from '~/schemas/jira';
+import { testStatusSchema } from '~/schemas/tests';
 import type { JiraCheck, JiraConnectionDto, JiraDto, JiraPreviewDto, JiraPushReport, JiraResult } from '~/types';
 import { jiraApi, pickIssueTypes, pickStoryPointsField, type BulkResult, type JiraApi } from './jira.api';
 import { createJiraClient, jiraMessage, normalizeSite } from './jira.client';
@@ -40,6 +43,17 @@ import { createJiraClient, jiraMessage, normalizeSite } from './jira.client';
  * creates nothing twice. Issues are never deleted: descoped items get a label.
  */
 type Connection = NonNullable<Awaited<ReturnType<typeof connectionOf>>>;
+
+/** A stored test case as the push reads it (enums and JSON are String columns, test-plan spec §5). */
+const localTestCase: z.ZodType<LocalTestCase> = z.object({
+  code: z.string(),
+  title: z.string(),
+  level: testLevelSchema,
+  mode: testModeSchema,
+  steps: z.array(z.string()),
+  expected: z.string(),
+  status: testStatusSchema,
+});
 
 const reportSchema = z.object({
   at: z.string(),
@@ -77,6 +91,7 @@ function targetOf(conn: Connection): JiraTarget {
     storyTypeId: conn.storyTypeId,
     taskTypeId: conn.taskTypeId,
     storyPointsFieldId: conn.storyPointsFieldId,
+    pushTestCases: conn.pushTestCases,
   };
 }
 
@@ -110,7 +125,16 @@ async function localState(projectId: string) {
   const epics = await prisma.epic.findMany({
     where: { projectId },
     orderBy: { position: 'asc' },
-    include: { items: { orderBy: { position: 'asc' }, include: { requirements: { include: { requirement: { select: { code: true } } } } } } },
+    include: {
+      items: {
+        orderBy: { position: 'asc' },
+        include: {
+          requirements: { include: { requirement: { select: { code: true } } } },
+          testCases: { orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { code: true, title: true, level: true, mode: true, steps: true, expected: true, status: true } },
+          riskAction: { select: { risk: { select: { code: true } } } },
+        },
+      },
+    },
   });
   const plan = await planService.plan(projectId);
   const placement = plan.state === 'ok' ? plan.plan.placement : {};
@@ -129,6 +153,11 @@ async function localState(projectId: string) {
       status: i.status === 'DESCOPED' ? ('DESCOPED' as const) : ('ACTIVE' as const),
       requirementCodes: [...new Set(i.requirements.map((l) => l.requirement.code))].sort(),
       sprintIndex: i.status === 'ACTIVE' && placement[i.id] !== undefined ? placement[i.id]! : null,
+      testCases: i.testCases.flatMap((tc) => {
+        const parsed = localTestCase.safeParse({ ...tc, steps: parseJson(tc.steps, z.array(z.string()), []) });
+        return parsed.success ? [parsed.data] : [];
+      }),
+      riskCodes: i.riskAction ? [i.riskAction.risk.code] : [],
     })),
   );
   const sprints: LocalSprint[] =

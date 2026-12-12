@@ -157,7 +157,7 @@ export const apiClient = {
   },
   /** The risk map (test-plan spec §4.1). */
   risks: {
-    get: (projectId: string) => api.get<RiskMapDto>(`/projects/${projectId}/risks`),
+    get: (projectId: string, lang: Language) => api.get<RiskMapDto>(`/projects/${projectId}/risks`, { lang }),
     generate: (projectId: string, body: GenerateRisksInput) => api.post<JobDto>(`/projects/${projectId}/risks/generate`, body),
     create: (projectId: string, body: RiskInput) => api.post<RiskDto>(`/projects/${projectId}/risks`, body),
     /** One computed signal, or every NEW one, added to the register. */
